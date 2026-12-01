@@ -23,6 +23,7 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '3.2.0', tgl: '2026-12-01', file: 'versi/script-3_2_0.js', catatan: 'Pembaharuan Tema.' },
         { v: '3.1.0', tgl: '2026-11-29', file: 'versi/script-3.1.0.js', catatan: 'Tampilan baru Atlas: palet negatoskop, huruf baru, bentuk rata tanpa gradasi dan gerak otomatis.' },
         { v: '3.0.0', tgl: '2026-11-28', file: 'versi/script-3.0.0.js', catatan: 'Perbaikan loading lama dan gagal login: batas waktu server, ulang otomatis, tes koneksi, catatan error.' },
         { v: '2.9.0', tgl: '2026-11-27', file: 'versi/script-2.9.0.js', catatan: 'Skills Lab dikelompokkan per modul (bisa dilipat).' },
