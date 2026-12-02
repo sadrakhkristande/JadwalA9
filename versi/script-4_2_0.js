@@ -1721,7 +1721,9 @@ body { font-size: 16px; }
         const durasi = Math.min(Math.round((Date.now() - c.startedAt) / 1000), c.mode === 'exam' ? EXAM_DURATION : 1e9);
         const jenis = c.mode === 'exam' ? 'cbt-ujian' : 'cbt-latihan';
         c.result = { benar, salah, kosong, skor, durasi, wrong, jenis, leaves: c.leaves || 0, prev: prevScore(jenis) };
-        if (isGuest()) saveResult({ t: Date.now(), jenis, skor, benar, total: n, kosong, durasi, wrong });
+        const labs = [...new Set(c.qs.map(q => String((q && (q.paket || q.blok || q.category || q.topic)) || 'Umum').trim() || 'Umum'))];
+        const paketNama = labs.length === 1 ? labs[0] : 'Campuran';
+        if (isGuest()) saveResult({ t: Date.now(), jenis, paketNama, skor, benar, total: n, kosong, durasi, wrong });
         showReport();
     }
 
@@ -1795,37 +1797,83 @@ body { font-size: 16px; }
         return `<svg class="prog-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik nilai dari waktu ke waktu">${grid}<polyline points="${line}" style="fill:none;stroke:var(--primary);stroke-width:3"/>${dots}</svg>`;
     }
 
+    // ---- progres dikelompokkan per paket ----
+    const paketLabel = window.__a9PaketLabel = r => {
+        let p = r && (r.paketNama || r.paket);
+        if (!p) return r && r.jenis === 'isian' ? 'Tanpa paket' : ((r && JENIS[r.jenis]) || 'Lainnya');
+        p = String(p).replace(/^paket:/, ''); if (p.indexOf('~') >= 0) p = p.split('~').pop();
+        if (/^__/.test(p)) return 'Campuran';
+        return p.trim() || 'Tanpa paket';
+    };
+    window.__a9GroupPaket = arr => {
+        const m = new Map();
+        arr.forEach(r => { const k = paketLabel(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+        return Array.from(m.entries()).map(([nama, a]) => ({ nama, a: a.slice().sort((x, y) => x.t - y.t) })).sort((x, y) => y.a[y.a.length - 1].t - x.a[x.a.length - 1].t);
+    };
+    const pkCss = document.createElement('style');
+    pkCss.textContent = `.prog-pks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .prog-pk { text-align: left; border: 1px solid var(--border-color); background: var(--bg-card); color: inherit; font: inherit; border-radius: 16px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
+    .prog-pk:hover { border-color: var(--primary); }
+    .prog-pk b.n { font-size: 15px; line-height: 1.3; word-break: break-word; }
+    .prog-pk small { color: var(--text-muted); font-size: 13px; }
+    .prog-pk .bar { height: 8px; border-radius: 999px; background: var(--border-color); overflow: hidden; }
+    .prog-pk .bar i { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+    .prog-pk .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }`;
+    document.head.appendChild(pkCss);
+    let progPaket = null;
+
     function renderProgress() {
         const el = $('progres-body');
         if (!isGuest()) { el.innerHTML = '<p style="color:var(--text-muted);">Halaman ini menampilkan progres belajar mahasiswa setelah mengerjakan soal.</p>'; return; }
         const f = $('prog-filter').value;
-        const arr = myResults.filter(r => f === 'all' || r.jenis === f).sort((a, b) => a.t - b.t);
-        if (!arr.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">\ud83c\udf31</div><h3>Belum ada hasil</h3><p>Kerjakan CBT atau Soal Latihan. Nilaimu otomatis tersimpan di sini supaya kamu bisa melihat peningkatannya.</p></div>'; return; }
+        const all = myResults.filter(r => f === 'all' || r.jenis === f).sort((a, b) => a.t - b.t);
+        if (!all.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">\ud83c\udf31</div><h3>Belum ada hasil</h3><p>Kerjakan CBT atau Soal Latihan. Nilaimu otomatis tersimpan di sini supaya kamu bisa melihat peningkatannya.</p></div>'; return; }
+        const groups = window.__a9GroupPaket(all);
+        if (progPaket && !groups.some(g => g.nama === progPaket)) progPaket = null;
+        const arr = progPaket ? groups.find(g => g.nama === progPaket).a : all;
         const avg = a => a.length ? Math.round(a.reduce((s, r) => s + r.skor, 0) / a.length) : 0;
         const last = arr[arr.length - 1], best = Math.max(...arr.map(r => r.skor));
-        let trend = 'Kerjakan satu sesi lagi untuk melihat perbandingannya.';
-        if (arr.length >= 2) {
-            const d = last.skor - arr[arr.length - 2].skor;
-            trend = d > 0 ? `\ud83d\udcc8 Nilai terakhirmu naik ${d} poin dari sebelumnya. Pertahankan!` : d < 0 ? `\ud83d\udcc9 Nilai terakhirmu turun ${-d} poin dari sebelumnya. Cek pembahasan soal yang salah.` : '\u2796 Nilai terakhirmu sama dengan sebelumnya.';
-            if (arr.length >= 4) { const a1 = avg(arr.slice(-3)), a0 = avg(arr.slice(Math.max(0, arr.length - 6), arr.length - 3)); const dd = a1 - a0; trend += ` Rata-rata 3 terakhir ${dd >= 0 ? 'naik' : 'turun'} ${Math.abs(dd)} poin dibanding 3 sebelumnya.`; }
-        }
-        const wrongAgg = {}; arr.forEach(r => Object.entries(r.wrong || {}).forEach(([t, k]) => { wrongAgg[t] = (wrongAgg[t] || 0) + k; }));
-        const weak = Object.entries(wrongAgg).sort((a, b) => b[1] - a[1]).slice(0, 5);
-        el.innerHTML = `
-          <div class="prog-stats">
+        const stats = `<div class="prog-stats">
             <div class="prog-stat"><b>${arr.length}</b><small>Pengerjaan</small></div>
             <div class="prog-stat"><b>${avg(arr)}</b><small>Rata-rata</small></div>
             <div class="prog-stat"><b>${best}</b><small>Terbaik</small></div>
-            <div class="prog-stat"><b>${last.skor}</b><small>Terakhir</small></div>
-          </div>
+            <div class="prog-stat"><b>${last.skor}</b><small>Terakhir</small></div></div>`;
+        const wrongAgg = {}; arr.forEach(r => Object.entries(r.wrong || {}).forEach(([t, k]) => { wrongAgg[t] = (wrongAgg[t] || 0) + k; }));
+        const weak = Object.entries(wrongAgg).sort((a, b) => b[1] - a[1]).slice(0, 5);
+        const weakH = weak.length ? `<div class="report-recommendation" style="margin-bottom:16px;"><h5>\ud83c\udfaf Topik yang perlu diperkuat${progPaket ? ' di paket ini' : ''}</h5><ul>${weak.map(([t, k]) => `<li><strong>${esc(t)}</strong> (${k} kali salah)</li>`).join('')}</ul></div>` : '';
+        if (!progPaket) {
+            const cards = groups.map(g => {
+                const gl = g.a[g.a.length - 1], gb = Math.max(...g.a.map(r => r.skor));
+                let tr = '';
+                if (g.a.length >= 2) { const d = gl.skor - g.a[g.a.length - 2].skor; tr = d > 0 ? `\u25b2 ${d}` : d < 0 ? `\u25bc ${-d}` : '\u2796'; }
+                return `<button type="button" class="prog-pk" data-pk="${esc(g.nama)}"><b class="n">${esc(g.nama)}</b><small>${g.a.length} kali dikerjakan \u00b7 terakhir ${esc(fmtTgl(gl.t))}</small>
+                  <div class="bar"><i style="width:${gb}%"></i></div>
+                  <div class="row"><span>Terakhir <b>${gl.skor}</b> ${tr}</span><span>Terbaik <b>${gb}</b></span><span>Rata-rata <b>${avg(g.a)}</b></span></div></button>`;
+            }).join('');
+            el.innerHTML = `${stats}<h4 style="margin:6px 0 10px;">Progres per paket</h4><div class="prog-pks">${cards}</div>${weakH}`;
+            return;
+        }
+        let trend = 'Kerjakan paket ini sekali lagi untuk melihat perbandingannya.';
+        if (arr.length >= 2) {
+            const d = last.skor - arr[arr.length - 2].skor;
+            trend = d > 0 ? `\ud83d\udcc8 Nilai terakhirmu di paket ini naik ${d} poin dari sebelumnya. Pertahankan!` : d < 0 ? `\ud83d\udcc9 Nilai terakhirmu di paket ini turun ${-d} poin dari sebelumnya. Cek pembahasan soal yang salah.` : '\u2796 Nilai terakhirmu sama dengan sebelumnya.';
+            if (arr.length >= 4) { const a1 = avg(arr.slice(-3)), a0 = avg(arr.slice(Math.max(0, arr.length - 6), arr.length - 3)); const dd = a1 - a0; trend += ` Rata-rata 3 terakhir ${dd >= 0 ? 'naik' : 'turun'} ${Math.abs(dd)} poin dibanding 3 sebelumnya.`; }
+        }
+        el.innerHTML = `<button type="button" class="btn btn-outline btn-sm" data-pkback="1" style="margin-bottom:12px;">\u2190 Semua paket</button>
+          <h4 style="margin:0 0 12px;">${esc(progPaket)}</h4>
+          ${stats}
           <div class="prog-trend">${trend}</div>
           ${chart(arr)}
-          ${weak.length ? `<div class="report-recommendation" style="margin-bottom:16px;"><h5>\ud83c\udfaf Topik yang perlu diperkuat</h5><ul>${weak.map(([t, k]) => `<li><strong>${esc(t)}</strong> (${k} kali salah)</li>`).join('')}</ul></div>` : ''}
+          ${weakH}
           <div class="table-responsive"><table class="modern-table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Nilai</th><th>Benar</th><th>Waktu</th></tr></thead><tbody>
             ${arr.slice().reverse().slice(0, 10).map(r => `<tr><td data-label="Tanggal">${esc(fmtTgl(r.t))}</td><td data-label="Jenis">${esc(JENIS[r.jenis] || r.jenis)}</td><td data-label="Nilai"><strong>${r.skor}</strong></td><td data-label="Benar">${r.benar}/${r.total}</td><td data-label="Waktu">${r.durasi ? cbtFormatTime(r.durasi) : '-'}</td></tr>`).join('')}
           </tbody></table></div>`;
     }
-    $('prog-filter').addEventListener('change', renderProgress);
+    $('progres-body').addEventListener('click', e => {
+        const c = e.target.closest('[data-pk]'), b = e.target.closest('[data-pkback]');
+        if (c) { progPaket = c.dataset.pk; renderProgress(); } else if (b) { progPaket = null; renderProgress(); }
+    });
+    $('prog-filter').addEventListener('change', () => { progPaket = null; renderProgress(); });
 
     const osw = window.switchTab;
     window.switchTab = async function (t, b) {
@@ -2015,7 +2063,8 @@ body { font-size: 16px; }
       <div class="card">
         <div class="card-header flex-between"><h3 class="card-title">\ud83d\udcca Progres Mahasiswa</h3><button class="btn btn-outline btn-sm" id="pa-refresh">\ud83d\udd04 Muat ulang</button></div>
         <div class="fv-bar"><input type="search" id="pa-search" class="modern-input" placeholder="\ud83d\udd0e Cari nama atau NIM...">
-          <select id="pa-jenis" class="modern-input"><option value="all">Semua jenis</option><option value="cbt-ujian">CBT (Ujian)</option><option value="cbt-latihan">CBT (Latihan)</option><option value="isian">Soal Latihan</option></select></div>
+          <select id="pa-jenis" class="modern-input"><option value="all">Semua jenis</option><option value="cbt-ujian">CBT (Ujian)</option><option value="cbt-latihan">CBT (Latihan)</option><option value="isian">Soal Latihan</option></select>
+          <select id="pa-paket" class="modern-input"><option value="all">Semua paket</option></select></div>
         <div id="pa-body"></div>
         <div id="pa-detail"></div>
       </div>
@@ -2040,9 +2089,17 @@ body { font-size: 16px; }
     }
     function renderPA() {
         const q = $('pa-search').value.trim().toLowerCase(), f = $('pa-jenis').value;
+        const pkSel = $('pa-paket'), pkLabel = window.__a9PaketLabel || (() => 'Semua');
+        const pkNames = [...new Set([].concat(...Object.values(adminRes)).map(pkLabel))].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+        if (pkSel.dataset.n !== pkNames.join('|')) {
+            const keep = pkSel.value; pkSel.dataset.n = pkNames.join('|');
+            pkSel.innerHTML = '<option value="all">Semua paket</option>' + pkNames.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+            pkSel.value = pkNames.indexOf(keep) >= 0 ? keep : 'all';
+        }
+        const pk = pkSel.value;
         const nims = [...new Set([...Object.keys(allowedUsers), ...Object.keys(adminRes)])];
         const rows = nims.map(n => {
-            const arr = (adminRes[n] || []).filter(r => f === 'all' || r.jenis === f).sort((a, b) => a.t - b.t);
+            const arr = (adminRes[n] || []).filter(r => (f === 'all' || r.jenis === f) && (pk === 'all' || pkLabel(r) === pk)).sort((a, b) => a.t - b.t);
             return { n, name: allowedUsers[n] || '(tidak terdaftar)', arr };
         }).filter(x => !q || x.n.includes(q) || x.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
         const aktif = rows.filter(x => x.arr.length), all = [].concat(...aktif.map(x => x.arr));
@@ -2065,8 +2122,10 @@ body { font-size: 16px; }
         el.innerHTML = `<div class="card" style="margin-top:20px;border-color:var(--primary);">
           <div class="card-header flex-between"><h3 class="card-title">${esc(allowedUsers[selNim] || selNim)} <small style="color:var(--text-muted);font-weight:400;">(${esc(selNim)})</small></h3>
             <span style="display:flex;gap:8px;"><button class="btn btn-danger btn-sm" data-delall="${esc(selNim)}"${arr.length ? '' : ' disabled'}>Hapus semua progres</button><button class="btn btn-outline btn-sm" data-close="1">Tutup</button></span></div>
-          ${arr.length ? `<div class="table-responsive"><table class="modern-table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Nilai</th><th>Benar</th><th>Waktu</th><th>Aksi</th></tr></thead><tbody>
-          ${arr.map(r => `<tr><td data-label="Tanggal">${esc(fmtTgl(r.t))}</td><td data-label="Jenis">${esc(JENIS[r.jenis] || r.jenis)}</td><td data-label="Nilai"><strong>${r.skor}</strong></td><td data-label="Benar">${r.benar}/${r.total}</td><td data-label="Waktu">${r.durasi ? cbtFormatTime(r.durasi) : '-'}</td><td data-label="Aksi"><button class="btn btn-danger btn-sm" data-delone="${r.t}">Hapus</button></td></tr>`).join('')}</tbody></table></div>`
+          ${arr.length ? `<h4 style="margin:6px 0 8px;">Ringkasan per paket</h4><div class="table-responsive"><table class="modern-table"><thead><tr><th>Paket</th><th>Pengerjaan</th><th>Rata-rata</th><th>Terbaik</th><th>Terakhir</th></tr></thead><tbody>
+          ${(window.__a9GroupPaket ? window.__a9GroupPaket(arr) : []).map(g => `<tr><td data-label="Paket"><strong>${esc(g.nama)}</strong></td><td data-label="Pengerjaan">${g.a.length}</td><td data-label="Rata-rata">${avg(g.a)}</td><td data-label="Terbaik">${Math.max(...g.a.map(r => r.skor))}</td><td data-label="Terakhir">${g.a[g.a.length - 1].skor} <small>(${esc(fmtTgl(g.a[g.a.length - 1].t))})</small></td></tr>`).join('')}</tbody></table></div>
+          <h4 style="margin:18px 0 8px;">Riwayat pengerjaan</h4><div class="table-responsive"><table class="modern-table"><thead><tr><th>Tanggal</th><th>Paket</th><th>Jenis</th><th>Nilai</th><th>Benar</th><th>Waktu</th><th>Aksi</th></tr></thead><tbody>
+          ${arr.map(r => `<tr><td data-label="Tanggal">${esc(fmtTgl(r.t))}</td><td data-label="Paket">${esc((window.__a9PaketLabel || (() => '-'))(r))}</td><td data-label="Jenis">${esc(JENIS[r.jenis] || r.jenis)}</td><td data-label="Nilai"><strong>${r.skor}</strong></td><td data-label="Benar">${r.benar}/${r.total}</td><td data-label="Waktu">${r.durasi ? cbtFormatTime(r.durasi) : '-'}</td><td data-label="Aksi"><button class="btn btn-danger btn-sm" data-delone="${r.t}">Hapus</button></td></tr>`).join('')}</tbody></table></div>`
                 : '<p style="color:var(--text-muted);">Belum ada progres untuk mahasiswa ini.</p>'}</div>`;
     }
     $('tab-progres-admin').addEventListener('click', async e => {
@@ -2082,6 +2141,7 @@ body { font-size: 16px; }
     $('pa-refresh').addEventListener('click', openPA);
     $('pa-search').addEventListener('input', renderPA);
     $('pa-jenis').addEventListener('change', renderPA);
+    $('pa-paket').addEventListener('change', renderPA);
 
     const osw = window.switchTab;
     window.switchTab = function (t, b) { osw(t, b); if (t === 'progres-admin') openPA(); };
@@ -2887,15 +2947,29 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     let draftOpen = false;   // admin membuka form setup setelah sesi selesai
     let curTab = 'home', lastBanner = null, firstLoad = true, guestPoll = null;
     const fired = {};
-    const blank = () => ({ v: 1, status: 'setup', judul: 'OSCE', stase: [1, 2, 3, 4].map(i => ({ id: i, nama: 'Stase ' + i, durasi: 10, kasus: { judul: '', skenario: '', instruksi: '', tugas: '', checklist: '' } })), peserta: [], round: 0, roundStart: 0, startedAt: 0, warnSec: 60, autoGeser: false, sound: true, soundTheme: 'lonceng' });
+    const blank = () => ({ v: 1, status: 'setup', judul: 'OSCE', stase: [1, 2, 3, 4].map(i => ({ id: i, nama: 'Stase ' + i, durasi: 10, probandus: null, kasus: { judul: '', skenario: '', pasien: '', instruksi: '', tugas: '', checklist: '' } })), peserta: [], round: 0, roundStart: 0, startedAt: 0, warnSec: 60, autoGeser: false, sound: true, soundTheme: 'lonceng' });
 
     const main = document.querySelector('.main-content');
     main.insertAdjacentHTML('beforeend', '<div id="tab-osce" class="tab-content" style="display:none;"><div id="osce-root"></div></div>');
 
     // ---- suara: lonceng lembut (bukan bunyi beep tajam), 3 pilihan gaya ----
     let AC = null;
-    function ctx() { if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (C) AC = new C(); } if (AC && AC.state === 'suspended') AC.resume(); return AC; }
-    document.addEventListener('click', () => ctx());
+    function ctx() {
+        if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (C) { try { AC = new C(); AC.onstatechange = () => paintSnd(); } catch (e) { AC = null; } } }
+        if (AC && AC.state !== 'running') { try { const pr = AC.resume(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { } }
+        return AC;
+    }
+    // Browser (terutama iPhone dan Chrome) baru mengizinkan suara setelah disentuh pengguna.
+    // Sentuhan pertama di halaman membuka izin itu, supaya bunyi geser bisa keluar sendiri.
+    let unlocked = false;
+    function unlock() {
+        const a = ctx(); if (!a) return;
+        if (!unlocked) { try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); unlocked = true; } catch (e) { } }
+        paintSnd();
+    }
+    ['click', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { ctx(); if (isGuest()) pollGuest(); } });
+    function paintSnd() { const el = $('osce-snd'); if (el) el.style.display = (AC && AC.state === 'running') ? 'none' : 'flex'; }
     // satu nada: beberapa harmonik sinus dengan peluruhan halus
     function bell(freq, dur, delay, vol, partials) {
         const a = ctx(); if (!a) return;
@@ -2913,28 +2987,76 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     const GONG = [[1, 1], [1.52, .6], [2.0, .45], [2.76, .3], [4.07, .15]];
     const ping = (f, dur, delay) => bell(f, dur, delay, .4, [[1, 1], [2, .12]]);
     const SOUNDS = {
-        lonceng: { warn: () => { bell(784, 1.4, 0, .45); bell(988, 1.4, .28, .4); }, end: () => bell(523, 2.6, 0, .6), geser: () => [523, 659, 784, 1047].forEach((f, i) => bell(f, 1.8, i * .32, .5)) },
-        gong: { warn: () => bell(196, 2.2, 0, .6, GONG), end: () => bell(130, 3.4, 0, .75, GONG), geser: () => { bell(130, 3.4, 0, .7, GONG); bell(196, 3, .9, .6, GONG); } },
-        digital: { warn: () => { ping(880, .25, 0); ping(880, .25, .3); }, end: () => ping(660, .8, 0), geser: () => [0, .45, .9].forEach(d => ping(1175, .35, d)) }
+        lonceng: {
+            warn: () => { bell(784, 1.4, 0, .45); bell(988, 1.4, .28, .4); },
+            siap: () => { bell(659, 1.2, 0, .45); bell(784, 1.2, .25, .45); },
+            end: () => bell(523, 2.6, 0, .6),
+            geser: () => { [523, 659, 784, 1047].forEach((f, i) => bell(f, 2, i * .28, .6)); [523, 784, 1047].forEach(f => bell(f, 2.6, 1.3, .45)); }
+        },
+        gong: {
+            warn: () => bell(196, 2.2, 0, .6, GONG),
+            siap: () => bell(196, 2, 0, .55, GONG),
+            end: () => bell(130, 3.4, 0, .75, GONG),
+            geser: () => { bell(130, 3.4, 0, .8, GONG); bell(196, 3, .9, .7, GONG); bell(262, 3, 1.8, .6, GONG); }
+        },
+        digital: {
+            warn: () => { ping(880, .25, 0); ping(880, .25, .3); },
+            siap: () => { ping(988, .2, 0); ping(988, .2, .25); },
+            end: () => ping(660, .8, 0),
+            geser: () => [0, .3, .6, .9, 1.2].forEach((d, i) => ping(i % 2 ? 1175 : 1397, .3, d))
+        }
     };
     const vib = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { } };
     function cue(kind, o) {
         if (!(o && o.force) && (!S || S.sound === false)) return;
         const th = (o && o.theme) || (S && S.soundTheme) || 'lonceng';
         const set = SOUNDS[th] || SOUNDS.lonceng;
-        (set[kind] || set.geser)();
-        if (kind === 'warn') vib([150, 100, 150]); else if (kind === 'end') vib([500]); else vib([300, 150, 300, 150, 300]);
+        ctx();
+        try { (set[kind] || set.geser)(); } catch (e) { console.error('OSCE suara:', e); }
+        if (kind === 'warn' || kind === 'siap') vib([150, 100, 150]); else if (kind === 'end') vib([500]); else vib([300, 150, 300, 150, 300]);
     }
     function testSound() {
         const o = { force: true, theme: (draft && draft.soundTheme) || (S && S.soundTheme) || 'lonceng' };
-        cue('warn', o); setTimeout(() => cue('end', o), 2000); setTimeout(() => cue('geser', o), 5000);
+        unlock(); cue('warn', o); setTimeout(() => cue('end', o), 2000); setTimeout(() => cue('siap', o), 5000); setTimeout(() => cue('geser', o), 8000);
     }
     function paintBanner() {
         const el = $('osce-banner'); if (!el) return;
         if (!lastBanner) { el.style.display = 'none'; return; }
         el.style.display = 'block'; el.className = 'osce-banner ' + lastBanner.kind; el.textContent = lastBanner.msg;
     }
-    function banner(msg, kind) { lastBanner = { msg, kind }; paintBanner(); alert(msg); }
+    // Pemberitahuan tidak memakai alert(): alert menghentikan skrip sehingga bunyi geser baru keluar setelah ditutup.
+    function toast(msg, kind) {
+        let t = $('osce-toast');
+        if (!t) { t = document.createElement('div'); t.id = 'osce-toast'; t.setAttribute('role', 'alert'); document.body.appendChild(t); t.addEventListener('click', () => { t.style.display = 'none'; }); }
+        t.className = 'osce-toast ' + (kind || ''); t.textContent = msg; t.style.display = 'block';
+        clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, 12000);
+    }
+    function banner(msg, kind) { lastBanner = { msg, kind }; paintBanner(); toast(msg, kind); }
+    // daftar checklist: baris "# judul" menjadi sub judul, baris lain menjadi butir
+    function ckHtml(text) {
+        let out = '', open = false;
+        lines(text).forEach(l => {
+            const h = l.match(/^#+\s*(.+)$/);
+            if (h) { if (open) { out += '</ol>'; open = false; } out += `<div class="osce-ckh">${esc(h[1])}</div>`; }
+            else { if (!open) { out += '<ol>'; open = true; } out += `<li>${esc(l)}</li>`; }
+        });
+        return out + (open ? '</ol>' : '');
+    }
+    const osceCss = document.createElement('style');
+    osceCss.textContent = `
+    .osce-toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 9999; max-width: min(92vw, 520px); padding: 14px 18px; border-radius: 14px; background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.25); cursor: pointer; display: none; line-height: 1.4; }
+    .osce-toast.warn { background: #b45309; } .osce-toast.end { background: #b91c1c; }
+    .osce-snd { display: none; width: 100%; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; border: 1px dashed var(--border-color); background: var(--primary-light); color: inherit; font: inherit; font-size: 14px; cursor: pointer; align-items: center; justify-content: center; text-align: center; }
+    .osce-ckh { font-size: 13px; font-weight: 700; color: var(--primary); margin: 12px 0 4px; }
+    .osce-pr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border-color); }
+    .osce-pr .modern-input { margin: 0; }
+    .osce-mods { display: grid; gap: 8px; margin: 10px 0; }
+    .osce-mods label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+    .osce-mods label small { display: block; color: var(--text-muted); }
+    .osce-mods input { width: 20px; height: 20px; flex: none; margin-top: 2px; accent-color: var(--primary); }
+    @media (max-width: 600px) { .osce-pr { grid-template-columns: minmax(0, 1fr); } }`;
+    document.head.appendChild(osceCss);
+
 
     // ---- data ----
     async function loadOsce() {
@@ -2964,6 +3086,12 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         const i = (idx + S.round) % S.stase.length; return { st: S.stase[i], i, idx };
     };
 
+    const myPatient = () => {
+        if (!S || !isGuest()) return null;
+        const i = S.stase.findIndex(st => st.probandus && st.probandus.nim === currentUser.nim);
+        return i < 0 ? null : { st: S.stase[i], i };
+    };
+
     // ---- navigasi: tambahkan tombol OSCE ke menu yang sudah ada ----
     const snMain = $('sn-main');
     function injectPill() {
@@ -2986,21 +3114,108 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     // ---- render ----
     function renderOsce() {
         const root = $('osce-root'); if (!root) return;
+        const opens = Array.from(root.querySelectorAll('details.osce-stase')).map(d => d.open);
         if (isAdmin()) {
             const v = adminView();
             if (v === 'setup' && !draft) initDraft();
             root.innerHTML = v === 'run' ? runHtml() : v === 'done' ? doneHtml() : setupHtml();
         } else root.innerHTML = guestHtml();
-        paintBanner(); tick();
+        if (opens.length) root.querySelectorAll('details.osce-stase').forEach((d, i) => { if (opens[i] != null) d.open = opens[i]; });
+        paintBanner(); paintSnd(); tick();
+    }
+
+    // ---- stase dari Checklist Skills Lab: 1 modul = 1 stase, ditambah 1 stase integrasi ----
+    let MODS = null, modSel = {}, addInt = true, modBusy = false;
+    async function loadModuls() {
+        if (!supabaseClient) return alert('Koneksi ke server belum siap.');
+        modBusy = true; renderOsce();
+        try {
+            const r = await supabaseClient.from('portal_db').select('value').eq('key', 'skills_checklist').maybeSingle();
+            if (r.error) throw r.error;
+            let v = parseV(r.data && r.data.value); if (!Array.isArray(v)) v = [];
+            const m = new Map(); let tanpa = 0;
+            v.forEach(sl => {
+                if (!sl || !Array.isArray(sl.items) || !sl.items.length) return;
+                const sem = +sl.semester || 1, nama = String(sl.modul || '').trim();
+                if (!nama) { tanpa++; return; }
+                const key = sem + '|' + nama;
+                if (!m.has(key)) m.set(key, { key, sem, nama, sls: [] });
+                m.get(key).sls.push(sl);
+            });
+            MODS = Array.from(m.values()).sort((a, b) => a.sem - b.sem || a.nama.localeCompare(b.nama, 'id', { numeric: true }));
+            MODS.forEach(g => g.sls.sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id', { numeric: true })));
+            MODS.tanpa = tanpa;
+        } catch (e) { console.error(e); alert('Gagal memuat Checklist Skills Lab.'); MODS = null; }
+        modBusy = false; renderOsce();
+    }
+    // isi checklist penguji dari satu modul (baris "# ..." = sub judul)
+    function chkLines(g, denganModul) {
+        const out = [];
+        g.sls.forEach(sl => {
+            let last = null;
+            (sl.items || []).forEach(it => {
+                const head = (denganModul ? g.nama + ' \u203a ' : '') + sl.nama + (it.g ? ' \u00b7 ' + it.g : '');
+                if (head !== last) { out.push('# ' + head); last = head; }
+                out.push(it.t);
+            });
+        });
+        return out.join('\n');
+    }
+    function buildFromModuls() {
+        const sel = (MODS || []).filter(g => modSel[g.key]);
+        if (!sel.length) return alert('Pilih minimal satu modul.');
+        const terisi = draft.stase.some(x => String(x.kasus.skenario || '').trim() || String(x.kasus.checklist || '').trim());
+        if (terisi && !confirm('Stase yang sekarang akan diganti dengan stase dari modul terpilih. Lanjutkan?')) return;
+        const now = Date.now();
+        const list = sel.map((g, i) => ({
+            id: now + i, nama: g.nama, durasi: 10, tipe: 'modul', modul: g.key, probandus: null,
+            kasus: { judul: g.nama, skenario: '', pasien: '', instruksi: 'Lakukan tindakan berikut pada probandus sesuai prosedur yang sudah dipelajari.', tugas: g.sls.map(sl => 'Lakukan: ' + sl.nama).join('\n'), checklist: chkLines(g, false) }
+        }));
+        if (addInt) {
+            const names = sel.map(g => g.nama);
+            list.push({
+                id: now + 999, nama: 'Stase Integrasi', durasi: 10, tipe: 'integrasi', modul: '', probandus: null,
+                kasus: {
+                    judul: 'Pemeriksaan lengkap terintegrasi', skenario: '', pasien: '',
+                    instruksi: 'Lakukan pemeriksaan lengkap pada probandus yang mencakup: ' + names.join(', ') + '. Penguji akan mengajukan pertanyaan yang mengaitkan pemeriksaan-pemeriksaan tersebut.',
+                    tugas: names.map(n => 'Lakukan pemeriksaan ' + n).concat(['Jawab pertanyaan integrasi dari penguji']).join('\n'),
+                    checklist: sel.map(g => chkLines(g, true)).join('\n')
+                }
+            });
+        }
+        draft.stase = list;
+        renderOsce();
+        alert(list.length + ' stase dibuat. Lengkapi skenario dokter dan skenario pasien tiap stase, lalu pilih probandus.');
+    }
+    function modulHtml() {
+        const head = '<div class="card"><div class="card-header"><h3 class="card-title">\ud83d\udcda Stase dari Checklist Skills Lab</h3></div>';
+        if (modBusy) return head + '<p class="hint">Memuat modul...</p></div>';
+        if (!MODS) return head + '<p class="hint">Satu modul di Checklist Skills Lab menjadi satu stase. Checklist penguji dan daftar tugas diisi otomatis dari checklist modul itu. Satu stase integrasi bisa ditambahkan untuk pemeriksaan lengkap dari modul-modul terpilih.</p><button class="btn btn-outline" data-oact="loadMod">Muat modul</button></div>';
+        if (!MODS.length) return head + `<p class="hint">Belum ada modul. Isi kolom Modul pada checklist di Praktikum \u203a Checklist dulu.${MODS.tanpa ? ' ' + MODS.tanpa + ' checklist belum punya modul.' : ''}</p><button class="btn btn-outline btn-sm" data-oact="loadMod">Muat ulang</button></div>`;
+        return head + `<p class="hint">Centang modul yang diujikan. Tiap modul menjadi satu stase.${MODS.tanpa ? ' ' + MODS.tanpa + ' checklist belum punya modul dan tidak ditampilkan.' : ''}</p>
+          <div class="osce-mods">${MODS.map(g => `<label><input type="checkbox" data-mod="${esc(g.key)}"${modSel[g.key] ? ' checked' : ''}><span><b>${esc(g.nama)}</b><small>Semester ${g.sem} \u00b7 ${g.sls.length} checklist \u00b7 ${g.sls.reduce((n, sl) => n + sl.items.length, 0)} tindakan</small></span></label>`).join('')}</div>
+          <label style="display:flex;gap:8px;align-items:center;margin:8px 0 12px;cursor:pointer;"><input type="checkbox" data-intcb="1"${addInt ? ' checked' : ''} style="width:20px;height:20px;accent-color:var(--primary);"> Tambah stase integrasi (pemeriksaan lengkap dari semua modul terpilih)</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-primary" data-oact="buildMod">Buat stase dari modul terpilih</button><button class="btn btn-outline btn-sm" data-oact="loadMod">Muat ulang</button></div></div>`;
+    }
+    function probHtml() {
+        const d = draft, entries = Object.entries(allowedUsers), pes = new Set(d.peserta.map(x => x.nim)), used = {};
+        d.stase.forEach((x, i) => { if (x.probandus && x.probandus.nim) used[x.probandus.nim] = i; });
+        return `<div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83d\ude37 Probandus (pasien)</h3><button class="btn btn-outline btn-sm" data-oact="probAuto">\ud83d\udd00 Isi acak</button></div>
+          <p class="hint">Pilih mahasiswa yang berperan sebagai pasien di tiap stase. Probandus tetap di stasenya, dokter (peserta) yang berpindah. Probandus tidak boleh ikut sebagai peserta, dan tidak bisa berada di dua stase.</p>
+          ${d.stase.map((x, i) => `<div class="osce-pr"><span>${i + 1}. ${esc(x.nama)}</span><select class="modern-input" data-pr="${i}"><option value="">\u2014 belum dipilih \u2014</option>${entries.map(([nim, nama]) => {
+            const mine = x.probandus && x.probandus.nim === nim, ps = pes.has(nim), us = used[nim] !== undefined && used[nim] !== i;
+            return `<option value="${esc(nim)}"${mine ? ' selected' : ''}${!mine && (ps || us) ? ' disabled' : ''}>${esc(nama)}${!mine && ps ? ' (peserta)' : !mine && us ? ' (stase ' + (used[nim] + 1) + ')' : ''}</option>`;
+        }).join('')}</select></div>`).join('')}</div>`;
     }
 
     function setupHtml() {
         const d = draft, N = d.stase.length, entries = Object.entries(allowedUsers);
         const over = d.peserta.length > N;
+        const probSet = new Set(d.stase.filter(x => x.probandus && x.probandus.nim).map(x => x.probandus.nim));
         const opts = (dbData.skills_lab || []).map((it, i) => it.link && it.link !== '#' ? `<option value="${i}">${esc(it.nama)}</option>` : '').join('');
         return `
         <div class="card"><div class="card-header"><h3 class="card-title">\ud83e\ude7a OSCE \u00b7 Pengaturan Sesi</h3></div>
-          <p class="report-hint">Alur: \u2460 atur stase &amp; waktu \u2461 isi soal kasus (manual atau AI) \u2462 pilih peserta \u2463 Simpan \u2464 Mulai. Tiap peserta mendapat soal berbeda, lalu berpindah (geser) setiap putaran sampai semua stase terlewati.</p>
+          <p class="report-hint">Alur: \u2460 (opsional) ambil stase dari modul Checklist Skills Lab \u2461 isi skenario dokter dan skenario pasien tiap stase \u2462 pilih peserta (dokter) dan probandus (pasien) \u2463 Simpan \u2464 Mulai. Tiap peserta mendapat kasus berbeda lalu berpindah (geser) setiap putaran sampai semua stase terlewati. Probandus tetap di stasenya.</p>
           <div class="form-group"><label>Judul sesi</label><input class="modern-input" data-g="judul" value="${esc(d.judul)}"></div>
           <div class="osce-row3">
             <div class="form-group"><label>Peringatan geser (detik sebelum habis)</label><input type="number" min="5" class="modern-input" data-g="warnSec" value="${d.warnSec}"></div>
@@ -3009,21 +3224,24 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             <div class="form-group"><label>Jenis suara</label><select class="modern-input" data-g="soundTheme"><option value="lonceng"${(d.soundTheme || 'lonceng') === 'lonceng' ? ' selected' : ''}>Lonceng lembut</option><option value="gong"${d.soundTheme === 'gong' ? ' selected' : ''}>Gong</option><option value="digital"${d.soundTheme === 'digital' ? ' selected' : ''}>Digital halus</option></select></div>
           </div></div>
 
+        ${modulHtml()}
+
         <div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83e\udde9 Stase (${N})</h3><button class="btn btn-outline btn-sm" data-oact="addStase">+ Tambah stase</button></div>
-          ${d.stase.map((st, i) => `<details class="osce-stase"${i === 0 ? ' open' : ''}><summary><span>${i + 1}. ${esc(st.nama)}</span><span>\u23f1 ${st.durasi} menit</span></summary>
+          ${d.stase.map((st, i) => `<details class="osce-stase"${i === 0 ? ' open' : ''}><summary><span>${i + 1}. ${esc(st.nama)}${st.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}${st.probandus ? ' <small>\u00b7 pasien: ' + esc(st.probandus.nama) + '</small>' : ''}</span><span>\u23f1 ${st.durasi} menit</span></summary>
             <div class="osce-row3" style="margin-top:12px;">
               <div class="form-group"><label>Nama stase</label><input class="modern-input" data-s="${i}" data-f="nama" value="${esc(st.nama)}"></div>
               <div class="form-group"><label>Durasi (menit)</label><input type="number" min="1" class="modern-input" data-s="${i}" data-f="durasi" value="${st.durasi}"></div></div>
             <div class="form-group"><label>Judul kasus</label><input class="modern-input" data-s="${i}" data-f="judul" value="${esc(st.kasus.judul)}"></div>
-            <div class="form-group"><label>Skenario / vignette</label><textarea class="modern-input" data-s="${i}" data-f="skenario">${esc(st.kasus.skenario)}</textarea></div>
+            <div class="form-group"><label>Skenario untuk dokter (peserta): apa yang dialami pasien</label><textarea class="modern-input" data-s="${i}" data-f="skenario">${esc(st.kasus.skenario)}</textarea></div>
+            <div class="form-group"><label>Skenario untuk pasien (probandus): peran yang dimainkan, keluhan, dan cara menjawab</label><textarea class="modern-input" data-s="${i}" data-f="pasien">${esc(st.kasus.pasien)}</textarea></div>
             <div class="form-group"><label>Instruksi untuk peserta</label><textarea class="modern-input" data-s="${i}" data-f="instruksi">${esc(st.kasus.instruksi)}</textarea></div>
             <div class="form-group"><label>Tugas peserta (satu baris = satu tugas)</label><textarea class="modern-input" data-s="${i}" data-f="tugas">${esc(st.kasus.tugas)}</textarea></div>
-            <div class="form-group"><label>Checklist penilaian (hanya untuk admin/penguji, satu baris = satu butir)</label><textarea class="modern-input" data-s="${i}" data-f="checklist">${esc(st.kasus.checklist)}</textarea></div>
+            <div class="form-group"><label>Checklist penilaian (hanya untuk admin/penguji, satu baris = satu butir, baris diawali # = sub judul)</label><textarea class="modern-input" data-s="${i}" data-f="checklist">${esc(st.kasus.checklist)}</textarea></div>
             <button class="btn btn-danger btn-sm" data-oact="delStase" data-i="${i}">Hapus stase ini</button></details>`).join('')}
         </div>
 
         <div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:16px;">\ud83e\udd16 Buat soal kasus dengan AI (dari berkas Skills Lab)</summary>
-          <p class="hint">AI membuat <strong>${N} kasus berbeda</strong> (satu per stase) dari materi yang kamu pilih. Hasilnya masuk ke form stase di atas dan <strong>tetap bisa kamu edit</strong> sebelum disimpan. Format berkas yang didukung: PDF atau teks. Berkas Word/PPT: ekspor ke PDF dulu. Link Google Drive tidak bisa dibaca langsung, unduh dulu lalu unggah di kolom kedua.</p>
+          <p class="hint">AI membuat <strong>${N} kasus berbeda</strong> (satu per stase) dari materi yang kamu pilih. Hasilnya masuk ke form stase di atas dan <strong>tetap bisa kamu edit</strong> sebelum disimpan. Stase dari modul Checklist tetap memakai checklist dan tugasnya sendiri, AI hanya mengisi skenario. Skenario pasien terisi otomatis hanya bila layanan AI mengirimkannya, kalau tidak isi manual. Format berkas yang didukung: PDF atau teks. Berkas Word/PPT: ekspor ke PDF dulu. Link Google Drive tidak bisa dibaca langsung, unduh dulu lalu unggah di kolom kedua.</p>
           <div class="form-group"><label>\u2460 Pilih berkas Skills Lab (yang diunggah ke portal)</label><select id="ai-src" class="modern-input"><option value="">\u2014 tidak dipakai \u2014</option>${opts}</select></div>
           <div class="form-group"><label>\u2461 Atau unggah PDF/TXT dari perangkat</label><input type="file" id="ai-file" class="modern-input" accept=".pdf,.txt,.md"></div>
           <div class="form-group"><label>\u2462 Atau tempel teks materi</label><textarea id="ai-text" class="modern-input" style="height:90px;"></textarea></div>
@@ -3034,9 +3252,11 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         <div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83d\udc65 Peserta (${d.peserta.length}/${N} stase)</h3>
           <span style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-outline btn-sm" data-oact="selAll">Pilih semua</button><button class="btn btn-outline btn-sm" data-oact="selNone">Kosongkan</button><button class="btn btn-outline btn-sm" data-oact="shuffle">\ud83d\udd00 Acak urutan</button></span></div>
           <p class="hint">Urutan peserta menentukan soal awal: peserta #1 mulai di stase 1, #2 di stase 2, dst.${over ? ' <strong style="color:#b91c1c;">Jumlah peserta melebihi jumlah stase, kurangi atau tambah stase.</strong>' : ''}</p>
-          <div class="osce-peserta">${entries.map(([nim, nama]) => { const o = d.peserta.findIndex(p => p.nim === nim); return `<label class="${o >= 0 ? 'on' : ''}"><input type="checkbox" data-p="${nim}"${o >= 0 ? ' checked' : ''}><span style="flex:1">${esc(nama)}<br><small style="color:var(--text-muted)">${nim}</small></span>${o >= 0 ? `<span class="osce-ord">#${o + 1}</span>` : ''}</label>`; }).join('')}</div>
+          <div class="osce-peserta">${entries.map(([nim, nama]) => { const o = d.peserta.findIndex(p => p.nim === nim); return `<label class="${o >= 0 ? 'on' : ''}"><input type="checkbox" data-p="${nim}"${o >= 0 ? ' checked' : ''}${probSet.has(nim) ? ' disabled' : ''}><span style="flex:1">${esc(nama)}<br><small style="color:var(--text-muted)">${nim}${probSet.has(nim) ? ' \u00b7 probandus' : ''}</small></span>${o >= 0 ? `<span class="osce-ord">#${o + 1}</span>` : ''}</label>`; }).join('')}</div>
           ${d.peserta.length ? `<details><summary style="cursor:pointer;font-weight:600;">Lihat pembagian soal awal</summary><ol style="margin:8px 0 0 20px;font-size:14px;">${d.peserta.map((p, i) => `<li>${esc(p.nama)} \u2192 ${d.stase[i] ? esc(d.stase[i].nama) : '\u26a0\ufe0f tidak ada stase'}</li>`).join('')}</ol></details>` : ''}
         </div>
+
+        ${probHtml()}
 
         <div class="card"><div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button class="btn btn-outline btn-lg" data-oact="save">\ud83d\udcbe Simpan setelan</button>
@@ -3049,6 +3269,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         const N = S.stase.length, last = S.round + 1 >= N;
         return `<div class="card">
           <div class="card-header flex-between"><h3 class="card-title">\ud83e\ude7a ${esc(S.judul)} <span class="live-tag">LIVE</span></h3><span class="osce-round">Putaran ${S.round + 1} / ${N}</span></div>
+          <button type="button" class="osce-snd" id="osce-snd" data-oact="sound">\ud83d\udd07 Suara belum aktif di perangkat ini. Ketuk di sini untuk mengaktifkan dan mengetes.</button>
           <div id="osce-banner" class="osce-banner" style="display:none"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
             <button class="btn btn-primary btn-lg" data-oact="geser">${last ? '\ud83c\udfc1 Selesaikan OSCE' : '\u23ed Geser ke putaran ' + (S.round + 2)}</button>
@@ -3056,13 +3277,15 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             <button class="btn btn-danger" data-oact="stop">\u23f9 Batalkan sesi</button></div>
           <div class="osce-grid">${S.stase.map((st, i) => { const p = occupant(i), nx = nextOcc(i), k = st.kasus || {}; return `
             <div class="osce-st"><div class="osce-st-h"><strong>${esc(st.nama)}</strong><small>${st.durasi} menit</small></div>
-              <div class="osce-who">${p ? esc(p.nama) : '<em style="color:var(--text-muted)">kosong</em>'}</div>
+              <div class="osce-who">\ud83e\ude7a ${p ? esc(p.nama) : '<em style="color:var(--text-muted)">kosong</em>'}</div><small>\ud83d\ude37 Pasien: ${st.probandus ? esc(st.probandus.nama) : '<em>belum dipilih</em>'}</small>
               <div class="osce-time" id="tm-${i}">--:--</div><div class="osce-bar"><i id="pb-${i}"></i></div>
               <small>${last ? 'Putaran terakhir' : 'Setelah geser: ' + (nx ? esc(nx.nama) : '\u2014')}</small>
-              <details><summary>Soal &amp; checklist penguji</summary>
-                <p class="pre"><strong>${esc(k.judul || '')}</strong>\n${esc(k.skenario || '')}</p>
+              <details><summary>Skenario, tugas &amp; checklist penguji</summary>
+                <p class="pre"><strong>${esc(k.judul || '')}</strong></p>
+                <div class="osce-sec"><h4>\ud83e\ude7a Skenario dokter</h4><p class="pre">${esc(k.skenario || '-')}</p></div>
+                <div class="osce-sec"><h4>\ud83d\ude37 Skenario pasien</h4><p class="pre">${esc(k.pasien || '-')}</p></div>
                 ${lines(k.tugas).length ? '<strong>Tugas</strong><ol>' + lines(k.tugas).map(x => `<li>${esc(x)}</li>`).join('') + '</ol>' : ''}
-                ${lines(k.checklist).length ? '<strong>Checklist</strong><ol>' + lines(k.checklist).map(x => `<li>${esc(x)}</li>`).join('') + '</ol>' : ''}</details></div>`; }).join('')}</div></div>`;
+                ${lines(k.checklist).length ? '<strong>Checklist</strong>' + ckHtml(k.checklist) : ''}</details></div>`; }).join('')}</div></div>`;
     }
 
     function doneHtml() {
@@ -3072,22 +3295,37 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
 
     function guestHtml() {
         const card = (t, m) => `<div class="card"><div class="empty-state"><div class="empty-icon">\ud83e\ude7a</div><h3>${t}</h3><p>${m}</p></div></div>`;
+        const mp = myPatient();
         if (!S || S.status === 'setup') {
             const reg = S && S.peserta.some(p => p.nim === currentUser.nim);
-            return card('OSCE belum dimulai', reg ? 'Kamu terdaftar sebagai peserta. Soal akan muncul otomatis begitu admin menekan Mulai.' : 'Belum ada sesi OSCE yang berjalan.');
+            if (mp) return card('OSCE belum dimulai', 'Kamu terdaftar sebagai probandus (pasien) di ' + esc(mp.st.nama) + '. Skenario pasienmu muncul otomatis begitu admin menekan Mulai.');
+            return card('OSCE belum dimulai', reg ? 'Kamu terdaftar sebagai peserta (dokter). Soal akan muncul otomatis begitu admin menekan Mulai.' : 'Belum ada sesi OSCE yang berjalan.');
         }
         const me = myStase();
-        if (!me) return card('Kamu tidak terdaftar', 'Kamu bukan peserta sesi OSCE ini. Hubungi admin bila ini keliru.');
+        if (!me && !mp) return card('Kamu tidak terdaftar', 'Kamu bukan peserta atau probandus sesi OSCE ini. Hubungi admin bila ini keliru.');
         if (S.status === 'finished') return card('OSCE selesai', 'Terima kasih sudah mengikuti. Semoga hasilnya memuaskan!');
-        const k = me.st.kasus || {}, N = S.stase.length;
-        return `<div class="card">
-          <div class="osce-me-top"><span class="osce-chip">${esc(S.judul)}</span><span class="osce-chip">Putaran ${S.round + 1} dari ${N}</span><span class="osce-chip">${esc(me.st.nama)}</span></div>
-          <div class="osce-big" id="g-wrap"><div id="g-timer">--:--</div><small id="g-status">Sisa waktu di stase ini</small></div>
+        const N = S.stase.length;
+        const snd = '<button type="button" class="osce-snd" id="osce-snd" data-oact="sound">\ud83d\udd07 Suara belum aktif. Ketuk di sini supaya bunyi geser terdengar.</button>';
+        const top = (st, peran) => `<div class="osce-me-top"><span class="osce-chip">${esc(S.judul)}</span><span class="osce-chip">Putaran ${S.round + 1} dari ${N}</span><span class="osce-chip">${esc(st.nama)}</span><span class="osce-chip">Peran: ${peran}</span></div>
+          <div class="osce-big" id="g-wrap"><div id="g-timer">--:--</div><small id="g-status">Sisa waktu di stase ini</small></div>`;
+        if (me) {
+            const k = me.st.kasus || {}, pr = me.st.probandus;
+            return `<div class="card">${snd}
+          ${top(me.st, 'Dokter')}
           <h3>${esc(k.judul || 'Kasus')}</h3>
-          <div class="osce-sec"><h4>Skenario</h4><p class="pre">${esc(k.skenario || '-')}</p></div>
+          ${pr ? `<div class="osce-sec"><h4>Probandus (pasien)</h4><p class="pre">${esc(pr.nama)}</p></div>` : ''}
+          <div class="osce-sec"><h4>Skenario: apa yang dialami pasien</h4><p class="pre">${esc(k.skenario || '-')}</p></div>
           ${k.instruksi ? `<div class="osce-sec"><h4>Instruksi</h4><p class="pre">${esc(k.instruksi)}</p></div>` : ''}
           ${lines(k.tugas).length ? `<div class="osce-sec"><h4>Tugasmu</h4><ol>${lines(k.tugas).map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}
           <p class="hint">Saat waktu habis, hentikan pekerjaanmu dan tunggu aba-aba geser dari admin. Layar ini otomatis berganti ke stase berikutnya.</p></div>`;
+        }
+        const k = mp.st.kasus || {}, dok = occupant(mp.i);
+        return `<div class="card">${snd}
+          ${top(mp.st, 'Pasien')}
+          <h3>${esc(k.judul || 'Kasus')}</h3>
+          <div class="osce-sec"><h4>Dokter yang memeriksamu</h4><p class="pre">${dok ? esc(dok.nama) : 'Belum ada dokter di putaran ini.'}</p></div>
+          <div class="osce-sec"><h4>Skenariomu sebagai pasien</h4><p class="pre">${esc(k.pasien || 'Admin belum mengisi skenario pasien. Tanyakan ke admin.')}</p></div>
+          <p class="hint">Perankan pasien sesuai skenario. Tetap di stase ini: dokter yang berpindah setiap putaran. Saat waktu habis, tunggu aba-aba geser dari admin.</p></div>`;
     }
 
     // ---- timer & alarm (jalan tiap 0,5 detik, hanya bila sesi berjalan dan tab OSCE terbuka/admin) ----
@@ -3103,17 +3341,18 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             const used = rems.filter((r, i) => occupant(i)), maxRem = Math.max(...(used.length ? used : rems));
             rems.forEach((r, i) => {
                 if (!occupant(i)) return;
-                if (r > 0 && r <= warn && !fired[k + 'w' + i]) { fired[k + 'w' + i] = 1; banner(`${S.stase[i].nama}: sisa ${fmt(r)}`, 'warn'); cue('warn'); }
+                if (r > 0 && r <= warn && !fired[k + 'w' + i]) { fired[k + 'w' + i] = 1; cue('warn'); banner(`${S.stase[i].nama}: sisa ${fmt(r)}`, 'warn'); }
                 if (r <= 0 && !fired[k + 'e' + i]) { fired[k + 'e' + i] = 1; cue('end'); }
             });
-            if (maxRem > 0 && maxRem <= warn && !fired[k + 'gw']) { fired[k + 'gw'] = 1; banner('\u26a0\ufe0f Bersiap geser, sisa ' + fmt(maxRem) + '. Siapkan peserta berpindah.', 'warn'); cue('geser'); }
+            if (maxRem > 0 && maxRem <= warn && !fired[k + 'gw']) { fired[k + 'gw'] = 1; cue('siap'); banner('\u26a0\ufe0f Bersiap geser, sisa ' + fmt(maxRem) + '. Siapkan peserta berpindah.', 'warn'); }
             if (maxRem <= 0) {
-                if (!fired[k + 'ge']) { fired[k + 'ge'] = 1; fired[k + 'gt'] = now; banner('\ud83d\udd14 WAKTU HABIS di semua stase. SILAKAN GESER.', 'end'); cue('geser'); }
-                else if (now - fired[k + 'gt'] > 8000 && !fired[k + 'gr']) { fired[k + 'gr'] = 1; cue('geser'); }
+                if (!fired[k + 'ge']) { fired[k + 'ge'] = 1; fired[k + 'gt'] = now; fired[k + 'gn'] = 1; fired[k + 'gl'] = now; cue('geser'); banner('\ud83d\udd14 WAKTU HABIS di semua stase. SILAKAN GESER.', 'end'); }
+                else if (fired[k + 'gn'] < 6 && now - fired[k + 'gl'] > 10000) { fired[k + 'gn']++; fired[k + 'gl'] = now; cue('geser'); }
                 if (S.autoGeser && now - fired[k + 'gt'] > 5000 && !fired[k + 'auto']) { fired[k + 'auto'] = 1; geser(true); }
             }
         } else if (isGuest()) {
-            const me = myStase(); if (!me) return;
+            paintSnd();
+            const me = myStase() || myPatient(); if (!me) return;
             const r = S.roundStart + me.st.durasi * 60000 - now, gk = k + 'g' + me.i;
             const el = $('g-timer'); if (el) {
                 el.textContent = fmt(r); const w = $('g-wrap'); w.classList.toggle('warn', r > 0 && r <= warn); w.classList.toggle('done', r <= 0);
@@ -3142,6 +3381,13 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         if (draft.stase.some(s => !(s.durasi >= 1))) return alert('Durasi tiap stase minimal 1 menit.');
         const kosong = draft.stase.filter(s => !String(s.kasus.skenario).trim()).length;
         if (kosong && !confirm(`${kosong} stase belum punya skenario soal. Tetap mulai?`)) return;
+        const pset = new Set(draft.peserta.map(x => x.nim)), prs = draft.stase.map(x => x.probandus && x.probandus.nim).filter(Boolean);
+        if (prs.some(n => pset.has(n))) return alert('Ada probandus yang juga terdaftar sebagai peserta. Pilih satu peran saja.');
+        if (new Set(prs).size !== prs.length) return alert('Satu probandus tidak bisa berada di dua stase sekaligus.');
+        const tanpaPr = draft.stase.filter(x => !x.probandus).length;
+        if (tanpaPr && !confirm(`${tanpaPr} stase belum punya probandus. Tetap mulai?`)) return;
+        const tanpaPs = draft.stase.filter(x => !String(x.kasus.pasien || '').trim()).length;
+        if (tanpaPs && !confirm(`${tanpaPs} stase belum punya skenario pasien. Tetap mulai?`)) return;
         if (!confirm('Mulai OSCE sekarang? Timer berjalan dan peserta langsung melihat soalnya.')) return;
         ctx(); const now = Date.now();
         const nx = Object.assign(clone(draft), { status: 'running', round: 0, roundStart: now, startedAt: now, updated: now });
@@ -3175,8 +3421,12 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             if (!data || !Array.isArray(data.kasus)) throw new Error('Respons tidak valid');
             data.kasus.slice(0, n).forEach((k, i) => {
                 const j = x => Array.isArray(x) ? x.join('\n') : String(x || '');
-                draft.stase[i].kasus = { judul: j(k.judul), skenario: j(k.skenario), instruksi: j(k.instruksi), tugas: j(k.tugas), checklist: j(k.checklist) };
-                if (k.nama && /^stase \d+$/i.test(draft.stase[i].nama)) draft.stase[i].nama = String(k.nama);
+                const st0 = draft.stase[i], old = st0.kasus || {}, tetap = st0.tipe === 'modul' || st0.tipe === 'integrasi';
+                st0.kasus = {
+                    judul: tetap ? old.judul : j(k.judul), skenario: j(k.skenario), pasien: j(k.pasien || k.skenarioPasien) || old.pasien || '',
+                    instruksi: tetap ? old.instruksi : j(k.instruksi), tugas: tetap ? old.tugas : j(k.tugas), checklist: tetap ? old.checklist : j(k.checklist)
+                };
+                if (!tetap && k.nama && /^stase \d+$/i.test(st0.nama)) st0.nama = String(k.nama);
             });
             renderOsce(); alert('Soal dari AI sudah masuk. Periksa & edit dulu, lalu Simpan setelan.');
         } catch (e) { console.error(e); st.textContent = ''; alert('AI gagal: ' + (e.message || e)); }
@@ -3195,7 +3445,12 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     tabO.addEventListener('input', e => { if (e.target.tagName !== 'SELECT' && e.target.type !== 'checkbox') onField(e.target); });
     tabO.addEventListener('change', e => {
         const t = e.target;
-        if (t.dataset.p !== undefined && draft) {
+        if (t.dataset.pr !== undefined && draft) {
+            const x = draft.stase[+t.dataset.pr]; if (x) x.probandus = t.value ? { nim: t.value, nama: allowedUsers[t.value] } : null;
+            renderOsce();
+        } else if (t.dataset.mod !== undefined) { modSel[t.dataset.mod] = t.checked; }
+        else if (t.dataset.intcb !== undefined) { addInt = t.checked; }
+        else if (t.dataset.p !== undefined && draft) {
             const nim = t.dataset.p, i = draft.peserta.findIndex(p => p.nim === nim);
             if (t.checked && i < 0) draft.peserta.push({ nim, nama: allowedUsers[nim] }); else if (!t.checked && i >= 0) draft.peserta.splice(i, 1);
             renderOsce();
@@ -3210,14 +3465,24 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         else if (a === 'newSession') { draftOpen = true; initDraft(); renderOsce(); }
         else if (a === 'resetAll') { if (confirm('Hapus sesi OSCE ini?')) { draftOpen = false; draft = null; if (await persist(blank())) { initDraft(); injectPill(); renderOsce(); } } }
         else if (!draft) return;
-        else if (a === 'addStase') { const n = draft.stase.length; draft.stase.push({ id: Date.now(), nama: 'Stase ' + (n + 1), durasi: draft.stase[n - 1] ? draft.stase[n - 1].durasi : 10, kasus: { judul: '', skenario: '', instruksi: '', tugas: '', checklist: '' } }); renderOsce(); }
+        else if (a === 'addStase') { const n = draft.stase.length; draft.stase.push({ id: Date.now(), nama: 'Stase ' + (n + 1), durasi: draft.stase[n - 1] ? draft.stase[n - 1].durasi : 10, probandus: null, kasus: { judul: '', skenario: '', pasien: '', instruksi: '', tugas: '', checklist: '' } }); renderOsce(); }
         else if (a === 'delStase') { if (draft.stase.length <= 1) return alert('Minimal satu stase.'); if (confirm('Hapus stase ini?')) { draft.stase.splice(+b.dataset.i, 1); renderOsce(); } }
-        else if (a === 'selAll') { draft.peserta = Object.entries(allowedUsers).map(([nim, nama]) => ({ nim, nama })); renderOsce(); }
+        else if (a === 'selAll') { const prSet = new Set(draft.stase.filter(x => x.probandus && x.probandus.nim).map(x => x.probandus.nim)); draft.peserta = Object.entries(allowedUsers).filter(([nim]) => !prSet.has(nim)).map(([nim, nama]) => ({ nim, nama })); renderOsce(); }
         else if (a === 'selNone') { draft.peserta = []; renderOsce(); }
         else if (a === 'shuffle') { for (let i = draft.peserta.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [draft.peserta[i], draft.peserta[j]] = [draft.peserta[j], draft.peserta[i]]; } renderOsce(); }
         else if (a === 'save') { if (await persist(Object.assign(clone(draft), { status: 'setup', round: 0, roundStart: 0, updated: Date.now() }))) alert('Setelan OSCE tersimpan.'); }
         else if (a === 'launch') launch();
         else if (a === 'ai') aiGenerate();
+        else if (a === 'loadMod') loadModuls();
+        else if (a === 'buildMod') buildFromModuls();
+        else if (a === 'probAuto') {
+            const pes = new Set(draft.peserta.map(x => x.nim)), used = new Set(draft.stase.map(x => x.probandus && x.probandus.nim).filter(Boolean));
+            const pool = Object.keys(allowedUsers).filter(n => !pes.has(n) && !used.has(n));
+            for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+            let kurang = 0;
+            draft.stase.forEach(x => { if (!x.probandus) { const n = pool.pop(); if (n) x.probandus = { nim: n, nama: allowedUsers[n] }; else kurang++; } });
+            renderOsce(); if (kurang) alert(kurang + ' stase belum dapat probandus karena mahasiswa yang tersisa kurang.');
+        }
     });
 
     // ---- polling untuk mahasiswa ----
@@ -3227,9 +3492,13 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         if (after !== before) {
             if (!firstLoad && S) {
                 const bs = before.split('|');
-                if (S.status === 'running' && bs[0] !== 'running') { alert('\ud83e\ude7a OSCE dimulai! Buka menu OSCE.'); cue('warn'); }
-                else if (S.status === 'running' && String(S.round) !== bs[1]) { alert('\ud83d\udd04 Geser! Kamu pindah ke stase berikutnya.'); cue('geser'); }
-                else if (S.status === 'finished' && bs[0] === 'running') alert('\ud83c\udfc1 OSCE selesai.');
+                if (S.status === 'running' && bs[0] !== 'running') { cue('warn'); toast('\ud83e\ude7a OSCE dimulai! Buka menu OSCE.', 'warn'); }
+                else if (S.status === 'running' && String(S.round) !== bs[1]) {
+                    cue('geser');
+                    const m = myStase(), pt = myPatient();
+                    toast(m ? '\ud83d\udd04 Geser! Kamu pindah ke ' + m.st.nama + '.' : pt ? '\ud83d\udd04 Geser! Dokter di stasemu berganti.' : '\ud83d\udd04 Geser!', 'end');
+                }
+                else if (S.status === 'finished' && bs[0] === 'running') toast('\ud83c\udfc1 OSCE selesai.', '');
             }
             injectPill(); if (curTab === 'osce') renderOsce();
         }
@@ -7237,7 +7506,7 @@ body.tut-full-on { overflow:hidden !important; }
 
 // ==========================================================================
 // BAGIAN 18 - CHECKLIST SKILLS LAB (Praktikum > Checklist)
-//   Struktur: Semester > Nama SL > Checklist tindakan. Mahasiswa mencentang tindakan yang
+//   Struktur: Semester > Modul > Nama SL > Checklist tindakan. Mahasiswa mencentang tindakan yang
 //   sudah dikuasai untuk latihan (disimpan per akun, di perangkat dan disinkronkan ke server).
 //   Admin menambah / mengubah SL. Data SL disimpan di tabel portal_db, key "skills_checklist".
 //   Format isi checklist (satu tindakan per baris):
@@ -7245,21 +7514,24 @@ body.tut-full-on { overflow:hidden !important; }
 //     1. Cuci tangan
 //     - Pakai handscoon
 //   Untuk memasukkan banyak SL sekaligus, awali tiap SL dengan baris: == Nama SL
+//   Untuk mengelompokkan ke modul, tulis baris: @@ Nama Modul (berlaku untuk SL di bawahnya)
 // ==========================================================================
 
 // ---- fungsi murni (tanpa DOM) supaya mudah diuji ----
 function a9CklParse(text) {
-    const out = []; let cur = null, grp = '';
+    const out = []; let cur = null, grp = '', mod = '';
     String(text || '').split(/\r?\n/).forEach(raw => {
         let l = raw.trim(); if (!l) return;
+        const m = l.match(/^@{2,}\s*(.+?)\s*@*$/);
+        if (m) { mod = m[1]; cur = null; grp = ''; return; }
         const h = l.match(/^={2,}\s*(.+?)\s*=*$/);
-        if (h) { cur = { nama: h[1], items: [] }; out.push(cur); grp = ''; return; }
+        if (h) { cur = { nama: h[1], modul: mod, items: [] }; out.push(cur); grp = ''; return; }
         const g = l.match(/^#+\s*(.+)$/);
         if (g) { grp = g[1].replace(/:$/, '').trim(); return; }
         if (/:$/.test(l) && l.length <= 80) { grp = l.slice(0, -1).trim(); return; }
         const t = l.replace(/^(?:[-*\u2022\u25cf]|\[\s?[xX]?\s?\]|\d+[.)])\s*/, '').trim();
         if (!t) return;
-        if (!cur) { cur = { nama: '', items: [] }; out.push(cur); }
+        if (!cur) { cur = { nama: '', modul: mod, items: [] }; out.push(cur); }
         cur.items.push({ t, g: grp });
     });
     return out.filter(x => x.items.length || x.nama);
@@ -7293,7 +7565,8 @@ function a9CklText(items) {
     const parseArr = v => { if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v : []; };
 
     let DATA = [], loaded = false, loading = false, loadErr = false;
-    const st = { sem: 1, sl: null, form: null };   // form: null | 'add' | id SL yang diubah
+    const st = { sem: 1, mod: null, sl: null, form: null };   // form: null | 'add' | id SL yang diubah
+    const NOMOD = 'Tanpa modul', modOf = x => String((x && x.modul) || '').trim() || NOMOD;
     let PROG = { t: 0, p: {} }, progFor = '', syncTimer = null;
 
     const main = document.querySelector('.main-content');
@@ -7391,24 +7664,37 @@ function a9CklText(items) {
         const semOpts = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${n === sem ? ' selected' : ''}>Semester ${n}</option>`).join('');
         return `<div class="card ck-form"><h3>${edit ? 'Ubah checklist' : 'Tambah checklist Skills Lab'}</h3>
           <div class="form-group"><label>Semester</label><select id="ckl-f-sem" class="modern-input">${semOpts}</select></div>
+          <div class="form-group"><label>Modul</label><input id="ckl-f-modul" class="modern-input" list="ckl-modlist" value="${esc(edit ? (edit.modul || '') : (st.mod && st.mod !== NOMOD ? st.mod : ''))}" placeholder="contoh: Modul Pemeriksaan Fisik"><datalist id="ckl-modlist">${[...new Set(DATA.filter(x => (+x.semester || 1) === sem).map(modOf).filter(m => m !== NOMOD))].map(m => `<option value="${esc(m)}"></option>`).join('')}</datalist></div>
           <div class="form-group"><label>Nama Skills Lab${edit ? '' : ' (kosongkan bila memakai baris == Nama SL di bawah)'}</label><input id="ckl-f-nama" class="modern-input" value="${esc(edit ? edit.nama : '')}" placeholder="contoh: Cuci tangan medis"></div>
           <div class="form-group"><label>Link berkas SL di Drive (opsional)</label><input id="ckl-f-link" class="modern-input" value="${esc(edit ? edit.link || '' : '')}" placeholder="https://drive.google.com/..."></div>
           <div class="form-group"><label>Isi checklist (satu tindakan per baris)</label><textarea id="ckl-f-isi" class="modern-input" placeholder="# Persiapan&#10;1. Siapkan alat dan bahan&#10;2. Cuci tangan&#10;# Prosedur&#10;3. ...">${esc(edit ? a9CklText(edit.items) : '')}</textarea>
-          <p class="hint" style="margin-top:6px;">Baris yang diawali # atau diakhiri titik dua menjadi judul kelompok langkah. ${edit ? '' : 'Untuk banyak SL sekaligus, awali tiap SL dengan baris <b>== Nama SL</b>.'} Nomor dan tanda - di depan baris dibuang otomatis.</p></div>
+          <p class="hint" style="margin-top:6px;">Baris yang diawali # atau diakhiri titik dua menjadi judul kelompok langkah. ${edit ? '' : 'Untuk banyak SL sekaligus, awali tiap SL dengan baris <b>== Nama SL</b>, dan kelompokkan ke modul dengan baris <b>@@ Nama Modul</b>.'} Nomor dan tanda - di depan baris dibuang otomatis.</p></div>
           <div class="ck-acts"><button type="button" class="btn btn-primary" data-a="save">Simpan</button><button type="button" class="btn btn-outline" data-a="cancel">Batal</button></div></div>`;
     }
 
+    const sumCount = list => { let n = 0, total = 0; list.forEach(sl => { const c = count(sl); n += c.n; total += c.total; }); return { n, total, pct: total ? Math.round(n * 100 / total) : 0 }; };
     function viewList() {
         const sems = [...new Set(DATA.map(x => +x.semester || 1).concat([1]))].sort((a, b) => a - b);
         const list = DATA.filter(x => (+x.semester || 1) === st.sem);
-        let h = `<div class="card ck-head"><h3>\u2705 Checklist Skills Lab</h3><p class="ck-muted">Pilih semester dan Skills Lab, lalu centang tindakan yang sudah kamu kuasai untuk latihan. Centangan tersimpan di akunmu.</p>
+        const mods = []; list.forEach(x => { const m = modOf(x); let g = mods.find(y => y.nama === m); if (!g) { g = { nama: m, sls: [] }; mods.push(g); } g.sls.push(x); });
+        mods.sort((a, b) => (a.nama === NOMOD) - (b.nama === NOMOD) || a.nama.localeCompare(b.nama, 'id', { numeric: true }));
+        if (st.mod && !mods.some(g => g.nama === st.mod)) st.mod = null;
+        const curMod = st.mod ? mods.find(g => g.nama === st.mod) : null;
+        let h = `<div class="card ck-head"><h3>\u2705 Checklist Skills Lab</h3><p class="ck-muted">Pilih semester, modul, lalu Skills Lab, dan centang tindakan yang sudah kamu kuasai untuk latihan. Centangan tersimpan di akunmu.</p>
           <div class="ck-sems">${sems.map(n => `<button type="button" class="ck-chip ${n === st.sem ? 'active' : ''}" data-a="sem" data-v="${n}">Semester ${n}</button>`).join('')}</div>
           ${isAdmin() ? '<div class="ck-acts"><button type="button" class="btn btn-primary btn-sm" data-a="add">\uff0b Tambah SL</button></div>' : ''}</div>`;
         if (st.form) h += viewForm();
         h += '<div class="card" style="margin-top:14px;">';
         if (loadErr) h += '<p class="ck-muted">Checklist belum bisa dimuat. Periksa koneksi lalu <button type="button" class="btn btn-outline btn-sm" data-a="retry">coba lagi</button>.</p>';
         else if (!list.length) h += `<p class="ck-empty">Belum ada checklist untuk Semester ${st.sem}.${isAdmin() ? ' Klik <b>Tambah SL</b> untuk membuatnya.' : ''}</p>`;
-        else h += `<div class="ck-grid">${list.map(sl => { const c = count(sl); return `<button type="button" class="ck-card" data-a="open" data-id="${esc(sl.id)}"><b>${esc(sl.nama)}</b>${bar(c)}<span class="ck-meta"><span>${c.n} dari ${c.total} tindakan</span><span>${c.pct}%</span></span></button>`; }).join('')}</div>`;
+        else if (!curMod) {
+            h += `<div class="ck-grid">${mods.map(g => { const c = sumCount(g.sls); return `<button type="button" class="ck-card" data-a="mod" data-m="${esc(g.nama)}"><b>${esc(g.nama)}</b>${bar(c)}<span class="ck-meta"><span>${g.sls.length} checklist \u00b7 ${c.n} dari ${c.total} tindakan</span><span>${c.pct}%</span></span></button>`; }).join('')}</div>`;
+        } else {
+            const c = sumCount(curMod.sls);
+            h += `<div class="ck-crumb">Semester ${st.sem} \u203a ${esc(curMod.nama)}</div><button type="button" class="btn btn-outline btn-sm" data-a="modback">\u2190 Daftar modul</button>
+              <h3 style="margin:12px 0 4px;">${esc(curMod.nama)}</h3>${progHtml(c)}
+              <div class="ck-grid" style="margin-top:14px;">${curMod.sls.map(sl => { const k = count(sl); return `<button type="button" class="ck-card" data-a="open" data-id="${esc(sl.id)}"><b>${esc(sl.nama)}</b>${bar(k)}<span class="ck-meta"><span>${k.n} dari ${k.total} tindakan</span><span>${k.pct}%</span></span></button>`; }).join('')}</div>`;
+        }
         return h + '</div>';
     }
 
@@ -7419,8 +7705,8 @@ function a9CklText(items) {
             const d = isDone(sl.id, it.id);
             rows += `<label class="ck-row ${d ? 'done' : ''}"><input type="checkbox" data-id="${esc(it.id)}"${d ? ' checked' : ''}><span>${esc(it.t)}</span></label>`;
         });
-        return `<div class="card"><div class="ck-crumb">Semester ${esc(sl.semester)} \u203a ${esc(sl.nama)} \u203a Checklist</div>
-          <button type="button" class="btn btn-outline btn-sm" data-a="back">\u2190 Daftar SL</button>
+        return `<div class="card"><div class="ck-crumb">Semester ${esc(sl.semester)} \u203a ${esc(modOf(sl))} \u203a ${esc(sl.nama)}</div>
+          <button type="button" class="btn btn-outline btn-sm" data-a="back">\u2190 ${esc(modOf(sl))}</button>
           <h3 style="margin:12px 0 4px;">${esc(sl.nama)}</h3>
           <div class="ck-sticky" id="ckl-prog">${progHtml(c)}</div>
           <div class="ck-acts">${sl.link ? `<a class="btn btn-outline btn-sm" href="${esc(sl.link)}" target="_blank" rel="noopener">\ud83d\udcc4 Buka berkas SL</a>` : ''}
@@ -7444,18 +7730,18 @@ function a9CklText(items) {
     const newId = i => 'sl' + Date.now().toString(36) + (i || 0) + Math.floor(Math.random() * 1296).toString(36);
     async function save() {
         if (!isAdmin()) return;
-        const sem = +$('ckl-f-sem').value || 1, nama = $('ckl-f-nama').value.trim(), link = $('ckl-f-link').value.trim(), parsed = a9CklParse($('ckl-f-isi').value);
+        const sem = +$('ckl-f-sem').value || 1, mod = $('ckl-f-modul').value.trim(), nama = $('ckl-f-nama').value.trim(), link = $('ckl-f-link').value.trim(), parsed = a9CklParse($('ckl-f-isi').value);
         try {
             const cur = await fetchData(); let added = [];
             if (st.form === 'add') {
                 const bulk = parsed.some(p => p.nama);
-                const src = bulk ? parsed.filter(p => p.nama) : [{ nama, items: (parsed[0] || { items: [] }).items }];
+                const src = bulk ? parsed.filter(p => p.nama) : [{ nama, modul: mod, items: (parsed[0] || { items: [] }).items }];
                 if (!src.length || src.some(p => !p.nama)) { alert('Isi nama Skills Lab dulu.'); return; }
                 if (src.some(p => !p.items.length)) { alert('Tiap SL harus punya minimal satu tindakan.'); return; }
                 src.forEach((p, i) => {
                     const old = cur.find(x => +x.semester === sem && String(x.nama).toLowerCase() === p.nama.toLowerCase());
-                    if (old) { old.items = a9CklItems(p.items); if (link && !bulk) old.link = link; }
-                    else { const o = { id: newId(i), semester: sem, nama: p.nama, link: bulk ? '' : link, items: a9CklItems(p.items), ts: Date.now() }; cur.push(o); added.push(o); }
+                    if (old) { old.items = a9CklItems(p.items); if (link && !bulk) old.link = link; if (p.modul || mod) old.modul = p.modul || mod; }
+                    else { const o = { id: newId(i), semester: sem, modul: p.modul || mod || '', nama: p.nama, link: bulk ? '' : link, items: a9CklItems(p.items), ts: Date.now() }; cur.push(o); added.push(o); }
                 });
             } else {
                 const it = cur.find(x => x.id === st.form);
@@ -7463,13 +7749,13 @@ function a9CklText(items) {
                 if (!nama) { alert('Isi nama Skills Lab dulu.'); return; }
                 const items = (parsed[0] || { items: [] }).items;
                 if (!items.length) { alert('Isi minimal satu tindakan.'); return; }
-                it.semester = sem; it.nama = nama; it.link = link; it.items = a9CklItems(items);
+                it.semester = sem; it.modul = mod; it.nama = nama; it.link = link; it.items = a9CklItems(items);
             }
-            cur.sort((a, b) => (+a.semester || 1) - (+b.semester || 1) || String(a.nama).localeCompare(String(b.nama), 'id', { numeric: true }));
+            cur.sort((a, b) => (+a.semester || 1) - (+b.semester || 1) || modOf(a).localeCompare(modOf(b), 'id', { numeric: true }) || String(a.nama).localeCompare(String(b.nama), 'id', { numeric: true }));
             await writeData(cur);
-            st.sem = sem; st.form = null;
+            st.sem = sem; st.form = null; st.mod = null;
             if (added.length && typeof postUpdate === 'function') {
-                try { postUpdate('file', '\u2705 Checklist Skills Lab baru', added.map(a => a.nama).join(', ') + ' (Semester ' + sem + '). Buka menu Praktikum \u203a Checklist untuk berlatih.', { key: 'ckl', until: 14, go: { tab: 'checklist' } }); } catch (e) { }
+                try { postUpdate('file', '\u2705 Checklist Skills Lab baru', added.map(a => a.nama).join(', ') + ' (Semester ' + sem + (mod ? ', ' + mod : '') + '). Buka menu Praktikum \u203a Checklist untuk berlatih.', { key: 'ckl', until: 14, go: { tab: 'checklist' } }); } catch (e) { }
             }
             alert('Checklist tersimpan.');
         } catch (e) { console.error(e); alert('Gagal menyimpan checklist. Coba lagi sebentar lagi.'); }
@@ -7488,7 +7774,9 @@ function a9CklText(items) {
     root0.addEventListener('click', e => {
         const b = e.target.closest('[data-a]'); if (!b) return;
         const a = b.dataset.a;
-        if (a === 'sem') { st.sem = +b.dataset.v; st.form = null; render(); }
+        if (a === 'sem') { st.sem = +b.dataset.v; st.mod = null; st.form = null; render(); }
+        else if (a === 'mod') { st.mod = b.dataset.m; st.form = null; render(); window.scrollTo({ top: 0 }); }
+        else if (a === 'modback') { st.mod = null; st.form = null; render(); }
         else if (a === 'open') { st.sl = b.dataset.id; st.form = null; render(); window.scrollTo({ top: 0 }); }
         else if (a === 'back') { st.sl = null; st.form = null; render(); }
         else if (a === 'add') { st.form = 'add'; render(); }
@@ -8791,7 +9079,7 @@ let LATIHAN_BANK = [];
         c.done = true;
         c.result = { benar, salah, kosong, typo, skor, durasi, wrong, prev: await lastScore() };
         if (L === c) paintReport(c);   // pengguna mungkin sudah pindah layar saat menunggu
-        saveRes({ t: Date.now(), jenis: 'isian', bank: 'lat200', paket: curP, mk: curMK, skor, benar, total: n, kosong, durasi, wrong });
+        saveRes({ t: Date.now(), jenis: 'isian', bank: 'lat200', paket: curP, paketNama: curP === ALLP ? 'Campuran' : ((curPaket() && curPaket().nama) || ''), mk: curMK, skor, benar, total: n, kosong, durasi, wrong });
     }
 
     function paintReport(c) {
