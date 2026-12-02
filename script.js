@@ -23,6 +23,7 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '4.1.0', tgl: '2026-12-02', file: 'versi/script-4_1_0.js', catatan: 'Pembaharuan Tema.' },
         { v: '3.5.0', tgl: '2026-12-01', file: 'versi/script-3.5.0.js', catatan: 'Pembaharuan Tema.' },
         { v: '3.2.0', tgl: '2026-12-01', file: 'versi/script-3_2_0.js', catatan: 'Pembaharuan Tema.' },
         { v: '3.1.0', tgl: '2026-11-29', file: 'versi/script-3.1.0.js', catatan: 'Tampilan baru Atlas: palet negatoskop, huruf baru, bentuk rata tanpa gradasi dan gerak otomatis.' },
