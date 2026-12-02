@@ -7515,6 +7515,8 @@ body.tut-full-on { overflow:hidden !important; }
 //     - Pakai handscoon
 //   Untuk memasukkan banyak SL sekaligus, awali tiap SL dengan baris: == Nama SL
 //   Untuk mengelompokkan ke modul, tulis baris: @@ Nama Modul (berlaku untuk SL di bawahnya)
+//   Admin juga bisa membuat, mengganti nama, dan menghapus modul lewat tombol di daftar modul.
+//   Daftar modul (termasuk yang masih kosong) disimpan di portal_db, key "skills_modul".
 // ==========================================================================
 
 // ---- fungsi murni (tanpa DOM) supaya mudah diuji ----
@@ -7564,7 +7566,7 @@ function a9CklText(items) {
     const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
     const parseArr = v => { if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v : []; };
 
-    let DATA = [], loaded = false, loading = false, loadErr = false;
+    let DATA = [], REG = [], loaded = false, loading = false, loadErr = false;   // REG: daftar modul yang dibuat admin (termasuk yang masih kosong)
     const st = { sem: 1, mod: null, sl: null, form: null };   // form: null | 'add' | id SL yang diubah
     const NOMOD = 'Tanpa modul', modOf = x => String((x && x.modul) || '').trim() || NOMOD;
     let PROG = { t: 0, p: {} }, progFor = '', syncTimer = null;
@@ -7618,9 +7620,21 @@ function a9CklText(items) {
         try {
             if (!supabaseClient) throw new Error('offline');
             DATA = await fetchData(); loaded = true;
+            try { REG = await fetchReg(); } catch (e) { console.error(e); }
             if (DATA.length && !DATA.some(x => +x.semester === st.sem)) st.sem = Math.min(...DATA.map(x => +x.semester || 1));
         } catch (e) { console.error(e); loadErr = true; loaded = true; }
         loading = false; await pullProgress(); render();
+    }
+
+    async function fetchReg() {
+        const r = await supabaseClient.from('portal_db').select('value').eq('key', 'skills_modul').maybeSingle();
+        if (r.error) throw r.error;
+        return r.data ? parseArr(r.data.value).filter(x => x && String(x.nama || '').trim()) : [];
+    }
+    async function writeReg(list) {
+        const r = await supabaseClient.from('portal_db').upsert({ key: 'skills_modul', value: list }, { onConflict: 'key' });
+        if (r.error) throw r.error;
+        REG = list;
     }
 
     // ---------- progres centang (per akun) ----------
@@ -7676,23 +7690,27 @@ function a9CklText(items) {
     function viewList() {
         const sems = [...new Set(DATA.map(x => +x.semester || 1).concat([1]))].sort((a, b) => a - b);
         const list = DATA.filter(x => (+x.semester || 1) === st.sem);
-        const mods = []; list.forEach(x => { const m = modOf(x); let g = mods.find(y => y.nama === m); if (!g) { g = { nama: m, sls: [] }; mods.push(g); } g.sls.push(x); });
+        let mods = []; list.forEach(x => { const m = modOf(x); let g = mods.find(y => y.nama === m); if (!g) { g = { nama: m, sls: [] }; mods.push(g); } g.sls.push(x); });
+        REG.forEach(x => { if (+x.semester === st.sem && !mods.some(g => sameMod(g.nama, x.nama))) mods.push({ nama: String(x.nama).trim(), sls: [] }); });
+        if (!isAdmin()) mods = mods.filter(g => g.sls.length);
         mods.sort((a, b) => (a.nama === NOMOD) - (b.nama === NOMOD) || a.nama.localeCompare(b.nama, 'id', { numeric: true }));
         if (st.mod && !mods.some(g => g.nama === st.mod)) st.mod = null;
         const curMod = st.mod ? mods.find(g => g.nama === st.mod) : null;
         let h = `<div class="card ck-head"><h3>\u2705 Checklist Skills Lab</h3><p class="ck-muted">Pilih semester, modul, lalu Skills Lab, dan centang tindakan yang sudah kamu kuasai untuk latihan. Centangan tersimpan di akunmu.</p>
           <div class="ck-sems">${sems.map(n => `<button type="button" class="ck-chip ${n === st.sem ? 'active' : ''}" data-a="sem" data-v="${n}">Semester ${n}</button>`).join('')}</div>
-          ${isAdmin() ? '<div class="ck-acts"><button type="button" class="btn btn-primary btn-sm" data-a="add">\uff0b Tambah SL</button></div>' : ''}</div>`;
+          ${isAdmin() ? '<div class="ck-acts"><button type="button" class="btn btn-primary btn-sm" data-a="addmod">\uff0b Tambah modul</button><button type="button" class="btn btn-outline btn-sm" data-a="add">\uff0b Tambah SL</button></div>' : ''}</div>`;
         if (st.form) h += viewForm();
         h += '<div class="card" style="margin-top:14px;">';
         if (loadErr) h += '<p class="ck-muted">Checklist belum bisa dimuat. Periksa koneksi lalu <button type="button" class="btn btn-outline btn-sm" data-a="retry">coba lagi</button>.</p>';
-        else if (!list.length) h += `<p class="ck-empty">Belum ada checklist untuk Semester ${st.sem}.${isAdmin() ? ' Klik <b>Tambah SL</b> untuk membuatnya.' : ''}</p>`;
+        else if (!mods.length) h += `<p class="ck-empty">Belum ada checklist untuk Semester ${st.sem}.${isAdmin() ? ' Klik <b>Tambah modul</b> atau <b>Tambah SL</b> untuk membuatnya.' : ''}</p>`;
         else if (!curMod) {
             h += `<div class="ck-grid">${mods.map(g => { const c = sumCount(g.sls); return `<button type="button" class="ck-card" data-a="mod" data-m="${esc(g.nama)}"><b>${esc(g.nama)}</b>${bar(c)}<span class="ck-meta"><span>${g.sls.length} checklist \u00b7 ${c.n} dari ${c.total} tindakan</span><span>${c.pct}%</span></span></button>`; }).join('')}</div>`;
         } else {
             const c = sumCount(curMod.sls);
             h += `<div class="ck-crumb">Semester ${st.sem} \u203a ${esc(curMod.nama)}</div><button type="button" class="btn btn-outline btn-sm" data-a="modback">\u2190 Daftar modul</button>
               <h3 style="margin:12px 0 4px;">${esc(curMod.nama)}</h3>${progHtml(c)}
+              ${isAdmin() ? `<div class="ck-acts"><button type="button" class="btn btn-primary btn-sm" data-a="add">\uff0b Tambah SL di modul ini</button>${curMod.nama !== NOMOD ? '<button type="button" class="btn btn-outline btn-sm" data-a="renmod">\u270f\ufe0f Ubah nama modul</button><button type="button" class="btn btn-danger btn-sm" data-a="delmod">Hapus modul</button>' : ''}</div>` : ''}
+              ${curMod.sls.length ? '' : '<p class="ck-muted" style="margin-top:12px;">Modul ini belum punya checklist.' + (isAdmin() ? ' Klik <b>Tambah SL di modul ini</b>.' : '') + '</p>'}
               <div class="ck-grid" style="margin-top:14px;">${curMod.sls.map(sl => { const k = count(sl); return `<button type="button" class="ck-card" data-a="open" data-id="${esc(sl.id)}"><b>${esc(sl.nama)}</b>${bar(k)}<span class="ck-meta"><span>${k.n} dari ${k.total} tindakan</span><span>${k.pct}%</span></span></button>`; }).join('')}</div>`;
         }
         return h + '</div>';
@@ -7769,6 +7787,44 @@ function a9CklText(items) {
         render();
     }
 
+    // ---------- kelola modul (admin) ----------
+    const sameMod = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+    const modExists = (sem, nama) => REG.some(x => +x.semester === sem && sameMod(x.nama, nama)) || DATA.some(x => (+x.semester || 1) === sem && sameMod(modOf(x), nama));
+    async function addModul() {
+        if (!isAdmin()) return;
+        const nama = (prompt('Nama modul baru untuk Semester ' + st.sem + ':') || '').trim();
+        if (!nama) return;
+        if (sameMod(nama, NOMOD) || modExists(st.sem, nama)) { alert('Modul "' + nama + '" sudah ada di Semester ' + st.sem + '.'); return; }
+        try { const reg = await fetchReg(); reg.push({ semester: st.sem, nama }); await writeReg(reg); st.mod = nama; st.form = null; }
+        catch (e) { console.error(e); alert('Gagal menambah modul. Coba lagi sebentar lagi.'); }
+        render();
+    }
+    async function renameModul() {
+        if (!isAdmin() || !st.mod || st.mod === NOMOD) return;
+        const old = st.mod, nama = (prompt('Nama baru untuk modul "' + old + '":', old) || '').trim();
+        if (!nama || nama === old) return;
+        if (sameMod(nama, NOMOD) || (!sameMod(nama, old) && modExists(st.sem, nama))) { alert('Nama "' + nama + '" sudah dipakai di Semester ' + st.sem + '.'); return; }
+        try {
+            const cur = await fetchData(); cur.forEach(x => { if ((+x.semester || 1) === st.sem && sameMod(modOf(x), old)) x.modul = nama; });
+            const reg = await fetchReg(); let ada = false;
+            reg.forEach(x => { if (+x.semester === st.sem && sameMod(x.nama, old)) { x.nama = nama; ada = true; } });
+            if (!ada) reg.push({ semester: st.sem, nama });
+            await writeData(cur); await writeReg(reg); st.mod = nama;
+        } catch (e) { console.error(e); alert('Gagal mengubah nama modul. Coba lagi sebentar lagi.'); }
+        render();
+    }
+    async function deleteModul() {
+        if (!isAdmin() || !st.mod || st.mod === NOMOD) return;
+        const old = st.mod, n = DATA.filter(x => (+x.semester || 1) === st.sem && sameMod(modOf(x), old)).length;
+        if (!confirm('Hapus modul "' + old + '"?' + (n ? ' ' + n + ' checklist di dalamnya tidak dihapus, tetapi dipindah ke "' + NOMOD + '".' : ''))) return;
+        try {
+            const cur = await fetchData(); cur.forEach(x => { if ((+x.semester || 1) === st.sem && sameMod(modOf(x), old)) x.modul = ''; });
+            const reg = (await fetchReg()).filter(x => !(+x.semester === st.sem && sameMod(x.nama, old)));
+            await writeData(cur); await writeReg(reg); st.mod = null; st.form = null;
+        } catch (e) { console.error(e); alert('Gagal menghapus modul. Coba lagi sebentar lagi.'); }
+        render();
+    }
+
     // ---------- interaksi ----------
     const root0 = $('ckl-root');
     root0.addEventListener('click', e => {
@@ -7777,6 +7833,9 @@ function a9CklText(items) {
         if (a === 'sem') { st.sem = +b.dataset.v; st.mod = null; st.form = null; render(); }
         else if (a === 'mod') { st.mod = b.dataset.m; st.form = null; render(); window.scrollTo({ top: 0 }); }
         else if (a === 'modback') { st.mod = null; st.form = null; render(); }
+        else if (a === 'addmod') addModul();
+        else if (a === 'renmod') renameModul();
+        else if (a === 'delmod') deleteModul();
         else if (a === 'open') { st.sl = b.dataset.id; st.form = null; render(); window.scrollTo({ top: 0 }); }
         else if (a === 'back') { st.sl = null; st.form = null; render(); }
         else if (a === 'add') { st.form = 'add'; render(); }
