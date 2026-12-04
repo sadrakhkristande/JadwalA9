@@ -1246,7 +1246,7 @@ body { font-size: 16px; }
     const GROUPS = [
         { id: 'home', ico: '\ud83c\udfe0', label: 'Beranda', tabs: [['home', 'Beranda']] },
         { id: 'kuliah', ico: '\ud83d\udcc5', label: 'Kuliah', tabs: [['jadwal', 'Jadwal'], ['tugas', 'Tugas'], ['materi', 'Materi']] },
-        { id: 'alat', ico: '\ud83e\uddee', label: 'Alat', tabs: [['nilai', 'Kalkulator Nilai'], ['splitbill', 'Split Bill']] },
+        { id: 'alat', ico: '\ud83e\uddee', label: 'Alat', tabs: [['nilai', 'Kalkulator Nilai'], ['splitbill', 'Split Bill'], ['tanyaai', 'Asisten AI']] },
         { id: 'praktikum', ico: '\ud83d\udd2c', label: 'Praktikum', tabs: [['lab', 'Lab'], ['skills', 'Skills Lab'], ['checklist', 'Checklist'], ['tutorial', 'Tutorial']] },
         { id: 'latihan', ico: '\u270d\ufe0f', label: 'Latihan', tabs: () => [['latihan', 'Pilihan'], ['soal', 'Soal Latihan'], ['cbt', 'CBT'], isAdmin() ? ['progres-admin', 'Progres Mahasiswa'] : ['progres', 'Progres Saya'], ['game', 'Game Santai']].concat(isAdmin() ? [['kelola-soal', 'Kelola Soal']] : []) },
         { id: 'bantuan', ico: '\ud83d\udcac', label: 'Bantuan', tabs: () => [['panduan', 'Panduan'], isAdmin() ? ['laporan-admin', 'Laporan Masuk'] : ['lapor', 'Lapor Masalah']] }
@@ -3124,6 +3124,66 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         paintBanner(); paintSnd(); tick();
     }
 
+    // ---- kasus otomatis dengan AI (Edge Function "ai-gemini" -> Google Gemini free tier) ----
+    // Yang dikirim hanya nama stase, tugas, dan checklist. Tidak ada data mahasiswa.
+    const AI_FN = 'ai-gemini';
+    let aiHint = '', aiBusy = false, aiOver = false;
+    function stasePayload(x, semua) {
+        const k = x.kasus || {}, tugas = lines(k.tugas), cl = lines(k.checklist);
+        return {
+            nama: x.nama, tipe: x.tipe || 'umum', tugas: tugas.slice(0, 12), checklist: cl.slice(0, 40), butuhTugas: !tugas.length && !cl.length,
+            modulTercakup: x.tipe === 'integrasi' ? semua.filter(y => y.tipe === 'modul').map(y => y.nama) : undefined
+        };
+    }
+    function terapkanKasus(x, k) {
+        const j = x.kasus || (x.kasus = {}), kosong = v => !String(v || '').trim();
+        if (k.skenario) j.skenario = k.skenario;
+        if (k.pasien) j.pasien = k.pasien;
+        if (k.judul && kosong(j.judul)) j.judul = k.judul;
+        if (k.instruksi && kosong(j.instruksi)) j.instruksi = k.instruksi;
+        if (k.tugas && k.tugas.length && kosong(j.tugas)) j.tugas = k.tugas.join('\n');
+        if (k.checklist && k.checklist.length && kosong(j.checklist)) j.checklist = k.checklist.join('\n');
+        if (k.pertanyaan && k.pertanyaan.length) {
+            // ganti bagian "Pertanyaan integrasi" yang lama (sampai sub judul berikutnya), lalu tambahkan yang baru
+            const out = []; let skip = false;
+            String(j.checklist || '').split('\n').forEach(l => {
+                if (/^\s*#+\s*pertanyaan integrasi/i.test(l)) { skip = true; return; }
+                if (skip && /^\s*#/.test(l)) skip = false;
+                if (!skip) out.push(l);
+            });
+            j.checklist = out.join('\n').trim() + '\n# Pertanyaan integrasi\n' + k.pertanyaan.join('\n');
+        }
+    }
+    async function aiRun(idx) {
+        if (aiBusy) return;
+        if (!supabaseClient) return alert('Koneksi ke server belum siap.');
+        const d = draft, satu = idx.length === 1;
+        let target = idx.filter(i => d.stase[i]);
+        const terisi = i => String(d.stase[i].kasus.skenario || '').trim() || String(d.stase[i].kasus.pasien || '').trim();
+        if (satu) { if (terisi(target[0]) && !confirm('Skenario stase ini akan ditimpa hasil AI. Lanjutkan?')) return; }
+        else if (!aiOver) {
+            const lewat = target.filter(terisi).length; target = target.filter(i => !terisi(i));
+            if (!target.length) return alert('Semua stase sudah punya skenario. Centang "Timpa yang sudah terisi" bila ingin membuat ulang.');
+            if (lewat && !confirm(lewat + ' stase yang sudah terisi dilewati. Buat kasus untuk ' + target.length + ' stase lainnya?')) return;
+        } else if (target.some(terisi) && !confirm('Skenario yang sudah terisi akan ditimpa hasil AI. Lanjutkan?')) return;
+        aiBusy = true;
+        const st = $('ai-k-status'); if (st) st.textContent = '\u23f3 AI sedang menulis ' + target.length + ' kasus, tunggu sekitar 20-60 detik...';
+        try {
+            const data = await invokeEdge(AI_FN, { task: 'osce_kasus', adminCode: dbData.adminCode || 'A9ACOR', arahan: aiHint, stase: target.map(i => stasePayload(d.stase[i], d.stase)) });
+            if (!data || !Array.isArray(data.kasus)) throw new Error('Respons AI tidak valid.');
+            target.forEach((i, n) => { if (data.kasus[n]) terapkanKasus(d.stase[i], data.kasus[n]); });
+            aiBusy = false; renderOsce();
+            alert('Kasus dari AI sudah masuk. Periksa dulu isinya (terutama kesesuaian klinis), lalu klik Simpan setelan.');
+        } catch (e) { console.error(e); aiBusy = false; const s2 = $('ai-k-status'); if (s2) s2.textContent = ''; alert('AI gagal: ' + (e.message || e)); }
+    }
+    function aiKasusHtml() {
+        return `<div class="card"><div class="card-header"><h3 class="card-title">\u2728 Kasus otomatis (AI gratis)</h3></div>
+          <p class="hint">AI (Google Gemini) menulis <strong>skenario dokter</strong> dan <strong>skenario pasien</strong> tiap stase dari tugas dan checklist-nya. Stase integrasi juga mendapat pertanyaan penguji. Yang dikirim hanya nama stase, tugas, dan checklist, tanpa data mahasiswa. Hasilnya tetap perlu kamu periksa.</p>
+          <div class="form-group"><label>Arahan (opsional)</label><textarea class="modern-input" data-aihint="1" rows="2" placeholder="Contoh: pasien dewasa di puskesmas, kasus tidak darurat">${esc(aiHint)}</textarea></div>
+          <label style="display:flex;gap:8px;align-items:center;margin:4px 0 12px;cursor:pointer;"><input type="checkbox" data-aiover="1"${aiOver ? ' checked' : ''} style="width:20px;height:20px;accent-color:var(--primary);"> Timpa skenario yang sudah terisi</label>
+          <button class="btn btn-primary" data-oact="aiAll">\u2728 Buat kasus untuk semua stase</button> <span id="ai-k-status" class="hint"></span></div>`;
+    }
+
     // ---- stase dari Checklist Skills Lab: 1 modul = 1 stase, ditambah 1 stase integrasi ----
     let MODS = null, modSel = {}, addInt = true, modBusy = false;
     async function loadModuls() {
@@ -3185,7 +3245,8 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         }
         draft.stase = list;
         renderOsce();
-        alert(list.length + ' stase dibuat. Lengkapi skenario dokter dan skenario pasien tiap stase, lalu pilih probandus.');
+        if (supabaseClient && confirm(list.length + ' stase dibuat. Buat skenario dokter dan skenario pasien otomatis dengan AI sekarang? (Pilih Batal untuk mengisi sendiri.)')) aiRun(list.map((_, i) => i));
+        else alert(list.length + ' stase dibuat. Lengkapi skenario dokter dan skenario pasien tiap stase, lalu pilih probandus.');
     }
     function modulHtml() {
         const head = '<div class="card"><div class="card-header"><h3 class="card-title">\ud83d\udcda Stase dari Checklist Skills Lab</h3></div>';
@@ -3226,6 +3287,8 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
 
         ${modulHtml()}
 
+        ${aiKasusHtml()}
+
         <div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83e\udde9 Stase (${N})</h3><button class="btn btn-outline btn-sm" data-oact="addStase">+ Tambah stase</button></div>
           ${d.stase.map((st, i) => `<details class="osce-stase"${i === 0 ? ' open' : ''}><summary><span>${i + 1}. ${esc(st.nama)}${st.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}${st.probandus ? ' <small>\u00b7 pasien: ' + esc(st.probandus.nama) + '</small>' : ''}</span><span>\u23f1 ${st.durasi} menit</span></summary>
             <div class="osce-row3" style="margin-top:12px;">
@@ -3234,6 +3297,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             <div class="form-group"><label>Judul kasus</label><input class="modern-input" data-s="${i}" data-f="judul" value="${esc(st.kasus.judul)}"></div>
             <div class="form-group"><label>Skenario untuk dokter (peserta): apa yang dialami pasien</label><textarea class="modern-input" data-s="${i}" data-f="skenario">${esc(st.kasus.skenario)}</textarea></div>
             <div class="form-group"><label>Skenario untuk pasien (probandus): peran yang dimainkan, keluhan, dan cara menjawab</label><textarea class="modern-input" data-s="${i}" data-f="pasien">${esc(st.kasus.pasien)}</textarea></div>
+            <div class="form-group"><button type="button" class="btn btn-outline btn-sm" data-oact="aiOne" data-i="${i}">\u2728 Buat kasus stase ini dengan AI</button></div>
             <div class="form-group"><label>Instruksi untuk peserta</label><textarea class="modern-input" data-s="${i}" data-f="instruksi">${esc(st.kasus.instruksi)}</textarea></div>
             <div class="form-group"><label>Tugas peserta (satu baris = satu tugas)</label><textarea class="modern-input" data-s="${i}" data-f="tugas">${esc(st.kasus.tugas)}</textarea></div>
             <div class="form-group"><label>Checklist penilaian (hanya untuk admin/penguji, satu baris = satu butir, baris diawali # = sub judul)</label><textarea class="modern-input" data-s="${i}" data-f="checklist">${esc(st.kasus.checklist)}</textarea></div>
@@ -3442,13 +3506,14 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             if (f === 'nama') s.nama = t.value; else if (f === 'durasi') s.durasi = Math.max(1, +t.value || 1); else s.kasus[f] = t.value;
         }
     }
-    tabO.addEventListener('input', e => { if (e.target.tagName !== 'SELECT' && e.target.type !== 'checkbox') onField(e.target); });
+    tabO.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.aihint !== undefined) { aiHint = e.target.value; return; } if (e.target.tagName !== 'SELECT' && e.target.type !== 'checkbox') onField(e.target); });
     tabO.addEventListener('change', e => {
         const t = e.target;
         if (t.dataset.pr !== undefined && draft) {
             const x = draft.stase[+t.dataset.pr]; if (x) x.probandus = t.value ? { nim: t.value, nama: allowedUsers[t.value] } : null;
             renderOsce();
         } else if (t.dataset.mod !== undefined) { modSel[t.dataset.mod] = t.checked; }
+        else if (t.dataset.aiover !== undefined) { aiOver = t.checked; }
         else if (t.dataset.intcb !== undefined) { addInt = t.checked; }
         else if (t.dataset.p !== undefined && draft) {
             const nim = t.dataset.p, i = draft.peserta.findIndex(p => p.nim === nim);
@@ -3473,6 +3538,8 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         else if (a === 'save') { if (await persist(Object.assign(clone(draft), { status: 'setup', round: 0, roundStart: 0, updated: Date.now() }))) alert('Setelan OSCE tersimpan.'); }
         else if (a === 'launch') launch();
         else if (a === 'ai') aiGenerate();
+        else if (a === 'aiAll') aiRun(draft.stase.map((_, i) => i));
+        else if (a === 'aiOne') aiRun([+b.dataset.i]);
         else if (a === 'loadMod') loadModuls();
         else if (a === 'buildMod') buildFromModuls();
         else if (a === 'probAuto') {
@@ -4964,6 +5031,108 @@ function moveBoard(b, dir) {
     window.switchTab = function (t, b) { const r = prevSw.apply(this, arguments); if (t === 'splitbill') { render(); load(true); } return r; };
     const prevLogin = window.finishLogin;
     window.finishLogin = function () { prevLogin(); BILLS = []; loaded = false; loadErr = false; view = 'list'; F = freshForm(); };
+})();
+
+// --------------------------------------------------------------------------
+// Asisten AI: tanya jawab belajar lewat Edge Function "ai-gemini" (Google Gemini, free tier).
+// Percakapan hanya ada di layar ini, tidak disimpan. NIM hanya dipakai server untuk membatasi pemakaian
+// dan tidak diteruskan ke Google.
+// --------------------------------------------------------------------------
+(function () {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const main = document.querySelector('.main-content');
+    if (!main) return;
+    const AI_FN = 'ai-gemini', MAXLEN = 800, COOLDOWN = 4000;
+    let msgs = [], busy = false, lastAt = 0;
+
+    // ---------- fungsi murni (tanpa DOM) supaya mudah diuji ----------
+    // Markdown sederhana: semua teks di-escape dulu, baru **tebal**, `kode`, daftar, dan paragraf.
+    function mdLite(t) {
+        const inline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+        const out = []; let list = null;
+        String(t || '').split(/\r?\n/).forEach(raw => {
+            const l = raw.trimEnd(), li = l.match(/^\s*(?:[-*\u2022]|\d+[.)])\s+(.*)$/);
+            if (li) {
+                const tag = /^\s*\d+[.)]\s+/.test(l) ? 'ol' : 'ul';
+                if (list !== tag) { if (list) out.push('</' + list + '>'); out.push('<' + tag + '>'); list = tag; }
+                out.push('<li>' + inline(li[1]) + '</li>'); return;
+            }
+            if (list) { out.push('</' + list + '>'); list = null; }
+            const h = l.match(/^#{1,4}\s+(.*)$/);
+            if (h) out.push('<p><b>' + inline(h[1]) + '</b></p>'); else if (l.trim()) out.push('<p>' + inline(l) + '</p>');
+        });
+        if (list) out.push('</' + list + '>');
+        return out.join('');
+    }
+    // ---------- akhir fungsi murni ----------
+
+    const css = document.createElement('style');
+    css.textContent = `
+    .ai-head h2 { font-size: clamp(24px, 3.4vw, 32px); margin-bottom: 4px; }
+    .ai-head p { color: var(--text-muted); margin-bottom: 14px; }
+    .ai-note { font-size: 13px; color: var(--text-muted); line-height: 1.5; margin-bottom: 14px; }
+    .ai-msgs { display: flex; flex-direction: column; gap: 10px; max-height: 55vh; min-height: 120px; overflow-y: auto; padding: 2px; }
+    .ai-b { max-width: 92%; padding: 10px 14px; border-radius: 16px; line-height: 1.55; font-size: 15px; word-break: break-word; }
+    .ai-b.u { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
+    .ai-b.a { align-self: flex-start; background: var(--primary-light); border-bottom-left-radius: 4px; }
+    .ai-b.a p { margin: 0 0 8px; } .ai-b.a p:last-child, .ai-b.a ul:last-child, .ai-b.a ol:last-child { margin-bottom: 0; }
+    .ai-b.a ul, .ai-b.a ol { margin: 0 0 8px; padding-left: 20px; } .ai-b.a code { background: rgba(0,0,0,.08); padding: 1px 5px; border-radius: 4px; }
+    .ai-b.err { background: #fff1f1; color: var(--danger); }
+    .ai-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+    .ai-compose { display: flex; gap: 8px; margin-top: 12px; align-items: flex-end; }
+    .ai-compose textarea { margin: 0; resize: none; flex: 1; }
+    .ai-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12.5px; color: var(--text-muted); }`;
+    document.head.appendChild(css);
+
+    const SARAN = ['Jelaskan siklus jantung dengan bahasa sederhana', 'Buat 5 soal latihan tentang sistem pernapasan', 'Apa beda arteri dan vena?', 'Bantu aku menghafal saraf kranialis'];
+    main.insertAdjacentHTML('beforeend', `
+    <div id="tab-tanyaai" class="tab-content" style="display:none;">
+      <div class="ai-head"><h2>Asisten AI</h2><p>Tanya konsep, minta penjelasan, atau latihan soal. Ditenagai Google Gemini (gratis).</p></div>
+      <div class="card ai-note">Jawaban AI bisa keliru, jadi cek ke materi dan dosen. Jangan memasukkan data pribadi. Untuk keluhan kesehatan pribadi, temui tenaga kesehatan.</div>
+      <div class="card">
+        <div id="ai-msgs" class="ai-msgs" aria-live="polite"></div>
+        <div id="ai-chips" class="ai-chips"></div>
+        <div class="ai-compose"><textarea id="ai-in" class="modern-input" rows="2" maxlength="${MAXLEN}" placeholder="Tulis pertanyaanmu..."></textarea><button type="button" class="btn btn-primary" id="ai-send">Kirim</button></div>
+        <div class="ai-foot"><span id="ai-count">0/${MAXLEN}</span><button type="button" class="btn btn-outline btn-sm" id="ai-clear">Percakapan baru</button></div>
+      </div>
+    </div>`);
+
+    function paint() {
+        const box = $('ai-msgs');
+        box.innerHTML = msgs.map(m => m.role === 'user' ? `<div class="ai-b u">${esc(m.text)}</div>` : `<div class="ai-b a${m.err ? ' err' : ''}">${m.err ? esc(m.text) : mdLite(m.text)}</div>`).join('')
+            + (busy ? '<div class="ai-b a">Sedang berpikir...</div>' : '');
+        $('ai-chips').innerHTML = msgs.length ? '' : SARAN.map((t, i) => `<button type="button" class="chip" data-saran="${i}">${esc(t)}</button>`).join('');
+        $('ai-send').disabled = busy;
+        box.scrollTop = box.scrollHeight;
+    }
+    async function send(text) {
+        text = String(text || '').trim().slice(0, MAXLEN);
+        if (!text || busy) return;
+        const wait = COOLDOWN - (Date.now() - lastAt);
+        if (wait > 0) { alert('Tunggu ' + Math.ceil(wait / 1000) + ' detik sebelum bertanya lagi.'); return; }
+        msgs.push({ role: 'user', text }); $('ai-in').value = ''; $('ai-count').textContent = '0/' + MAXLEN;
+        busy = true; lastAt = Date.now(); paint();
+        try {
+            const d = await invokeEdge(AI_FN, {
+                task: 'chat', nim: (currentUser && currentUser.nim) || 'admin',
+                messages: msgs.filter(m => !m.err).slice(-9).map(m => ({ role: m.role, text: m.text }))
+            });
+            msgs.push({ role: 'ai', text: String((d && d.text) || '').trim() || 'AI tidak memberi jawaban. Coba ulangi pertanyaannya.' });
+        } catch (e) { console.error(e); msgs.push({ role: 'ai', err: true, text: (e && e.message) || 'Gagal terhubung ke AI.' }); }
+        busy = false; paint();
+    }
+    $('ai-send').addEventListener('click', () => send($('ai-in').value));
+    $('ai-in').addEventListener('input', e => { $('ai-count').textContent = e.target.value.length + '/' + MAXLEN; });
+    $('ai-in').addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey && window.matchMedia && window.matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(e.target.value); }
+    });
+    $('ai-chips').addEventListener('click', e => { const b = e.target.closest('[data-saran]'); if (b) send(SARAN[+b.dataset.saran]); });
+    $('ai-clear').addEventListener('click', () => { if (busy) return; msgs = []; paint(); });
+    const prevLogin = window.finishLogin;
+    window.finishLogin = function () { prevLogin(); msgs = []; busy = false; paint(); };
+    paint();
 })();
 
 // ==========================================================================
@@ -8178,7 +8347,7 @@ body.cbt-locked #jb-ticker { display: none !important; }
         { id: 'skills', ico: '\ud83d\udc89', label: 'Skills', more: 1, tabs: () => [['checklist', 'Checklist'], ['skills', 'Skills Lab']] },
         { id: 'tutorial', ico: '\ud83d\udc65', label: 'Tutorial', more: 1, tabs: () => [['tutorial', 'Tutorial']] },
         { id: 'latihan', ico: '\u270d\ufe0f', label: 'Latihan', tabs: () => [['latihan', 'Pilihan'], ['soal', 'Soal Latihan'], ['cbt', 'CBT'], isAdmin() ? ['progres-admin', 'Progres Mahasiswa'] : ['progres', 'Progres Saya'], ['game', 'Game Santai']].concat(isAdmin() ? [['kelola-soal', 'Kelola Soal']] : []) },
-        { id: 'alat', ico: '\ud83e\uddee', label: 'Alat', more: 1, tabs: () => [['nilai', 'Kalkulator Nilai'], ['splitbill', 'Split Bill']] },
+        { id: 'alat', ico: '\ud83e\uddee', label: 'Alat', more: 1, tabs: () => [['nilai', 'Kalkulator Nilai'], ['splitbill', 'Split Bill'], ['tanyaai', 'Asisten AI']] },
         { id: 'bantuan', ico: '\ud83d\udcac', label: 'Bantuan', more: 1, tabs: () => [['panduan', 'Panduan'], isAdmin() ? ['laporan-admin', 'Laporan Masuk'] : ['lapor', 'Lapor Masalah']] }
     ];
     const main = $('sn-main'), sub = $('sn-sub');
@@ -8788,7 +8957,7 @@ body.cbt-locked #a9-notif, body.cbt-locked #a9-quick, body.cbt-locked #a9-crumb 
     qk.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b && typeof window.switchTab === 'function') { window.switchTab(b.dataset.go, null); window.scrollTo({ top: 0 }); } });
 
     const PATH = {
-        home: [], jadwal: ['Kuliah', 'Jadwal'], tugas: ['Kuliah', 'Tugas'], materi: ['Kuliah', 'Materi'], nilai: ['Alat', 'Kalkulator Nilai'], splitbill: ['Alat', 'Split Bill'],
+        home: [], jadwal: ['Kuliah', 'Jadwal'], tugas: ['Kuliah', 'Tugas'], materi: ['Kuliah', 'Materi'], nilai: ['Alat', 'Kalkulator Nilai'], splitbill: ['Alat', 'Split Bill'], tanyaai: ['Alat', 'Asisten AI'],
         lab: ['Laboratorium'], checklist: ['Skills', 'Checklist'], skills: ['Skills', 'Skills Lab'], tutorial: ['Tutorial'],
         latihan: ['Latihan'], soal: ['Latihan', 'Soal Latihan'], cbt: ['Latihan', 'CBT'], progres: ['Latihan', 'Progres Saya'], 'progres-admin': ['Latihan', 'Progres Mahasiswa'], game: ['Latihan', 'Game Santai'], 'kelola-soal': ['Latihan', 'Kelola Soal'],
         panduan: ['Bantuan', 'Panduan'], lapor: ['Bantuan', 'Lapor Masalah'], 'laporan-admin': ['Bantuan', 'Laporan Masuk'], osce: ['OSCE']
