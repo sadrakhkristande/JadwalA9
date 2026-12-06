@@ -3398,6 +3398,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     // ---- AI ----
     const toB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
     async function aiGenerate() {
+        if (!isAdmin()) return alert('Fitur AI skenario OSCE khusus admin.');
         if (!supabaseClient) return alert('Koneksi ke server belum siap.');
         const n = draft.stase.length, st = $('ai-status'); let pdf = null, text = ($('ai-text').value || '').trim(), blob = null, name = '';
         const f = $('ai-file').files[0], sel = $('ai-src').value;
@@ -3417,14 +3418,19 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         if (draft.stase.some(s => String(s.kasus.skenario).trim()) && !confirm('Soal yang sudah terisi akan ditimpa hasil AI. Lanjutkan?')) return;
         st.textContent = '\u23f3 AI sedang menyusun soal, tunggu sekitar 20-60 detik...';
         try {
-            const data = await invokeEdge('osce-ai', { n, pdf, text, extra: $('ai-extra').value, judul: draft.judul, adminCode: dbData.adminCode || 'A9ACOR' });
+            // konteks stase terlampir (nama, jenis, modul, checklist) agar skenario sesuai stase & checklistnya
+            const staseInfo = draft.stase.map((s, i) => ({ no: i + 1, nama: s.nama, tipe: s.tipe || 'manual', modul: s.modul || '', durasi: s.durasi, checklist: String((s.kasus && s.kasus.checklist) || '').slice(0, 2500) }));
+            const konteks = 'ATURAN: buat TEPAT ' + n + ' kasus, urut sesuai stase di bawah (kasus ke-i untuk stase ke-i). Skenario, pasien, instruksi, dan tugas harus sesuai topik stase dan memungkinkan SEMUA butir checklistnya dinilai. '
+                + 'Jika stase sudah punya checklist, JANGAN mengubahnya, pakai sebagai acuan. Jika checklist kosong, susun checklist baru (baris biasa = butir, baris berawalan "# " = sub judul).\n'
+                + staseInfo.map(s => 'STASE ' + s.no + ': ' + s.nama + (s.modul ? ' [modul: ' + s.modul + ']' : '') + ' (' + s.durasi + ' menit)\n' + (s.checklist ? 'CHECKLIST TERLAMPIR:\n' + s.checklist : 'CHECKLIST: (belum ada, buatkan)')).join('\n\n');
+            const data = await invokeEdge('osce-ai', { n, pdf, text, extra: (($('ai-extra').value || '') + '\n\n' + konteks).trim(), stase: staseInfo, judul: draft.judul, adminCode: dbData.adminCode || 'A9ACOR' });
             if (!data || !Array.isArray(data.kasus)) throw new Error('Respons tidak valid');
             data.kasus.slice(0, n).forEach((k, i) => {
                 const j = x => Array.isArray(x) ? x.join('\n') : String(x || '');
                 const st0 = draft.stase[i], old = st0.kasus || {}, tetap = st0.tipe === 'modul' || st0.tipe === 'integrasi';
                 st0.kasus = {
                     judul: tetap ? old.judul : j(k.judul), skenario: j(k.skenario), pasien: j(k.pasien || k.skenarioPasien) || old.pasien || '',
-                    instruksi: tetap ? old.instruksi : j(k.instruksi), tugas: tetap ? old.tugas : j(k.tugas), checklist: tetap ? old.checklist : j(k.checklist)
+                    instruksi: tetap ? old.instruksi : j(k.instruksi), tugas: tetap ? old.tugas : j(k.tugas), checklist: (tetap || String(old.checklist || '').trim()) ? old.checklist : j(k.checklist)
                 };
                 if (!tetap && k.nama && /^stase \d+$/i.test(st0.nama)) st0.nama = String(k.nama);
             });
@@ -13914,11 +13920,9 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     const MODES = [
         ['chat', '\ud83d\udcac', 'Tanya Materi'],
         ['video', '\u25b6\ufe0f', 'Rangkum Video'],
-        ['soal', '\ud83d\udcdd', 'Buat Soal'],
-        ['osce', '\ud83e\ude7a', 'Skenario OSCE'],
         ['curhat', '\ud83e\udd0d', 'Teman Curhat']
     ];
-    const S = { info: null, infoErr: '', mode: 'chat', busy: false, msgs: { chat: [], curhat: [] }, soal: null, osce: null, video: '', draft: {} };
+    const S = { info: null, infoErr: '', mode: 'chat', busy: false, msgs: { chat: [], curhat: [] }, video: '', draft: {} };
 
     // ---------- CSS ----------
     const css = d.createElement('style'); css.id = 'a9-b37';
@@ -14031,45 +14035,6 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
                 + '<p><button class="btn btn-primary" type="button" data-a="video"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Merangkum...' : 'Buat Rangkuman') + '</button></p>'
                 + (S.video ? '<div class="ai-out ai-md">' + md(S.video) + '<p><button class="btn btn-outline" type="button" data-a="copyvideo">Salin rangkuman</button></p></div>' : '');
         }
-        if (m === 'soal') {
-            let h = '<h3>Buat Soal Latihan</h3><p class="ai-note">Tulis topik, atau tempel teks materi supaya soal hanya diambil dari teks itu. Periksa pembahasan sebelum dijadikan pegangan.</p>'
-                + '<label class="ai-l" for="ai-stopik">Topik</label><input id="ai-stopik" class="modern-input" maxlength="300" placeholder="Contoh: termoregulasi dan demam" value="' + esc(dr.stopik || '') + '">'
-                + '<label class="ai-l" for="ai-stxt" style="margin-top:10px;">Teks materi (opsional)</label><textarea id="ai-stxt" class="modern-input" rows="4" placeholder="Tempel ringkasan atau isi slide...">' + esc(dr.stxt || '') + '</textarea>'
-                + '<div class="ai-grid"><div><label class="ai-l" for="ai-sn">Jumlah soal</label><select id="ai-sn" class="modern-input">' + [5, 10, 15].map(n => '<option' + (+(dr.sn || 5) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>'
-                + '<div><label class="ai-l" for="ai-slv">Tingkat</label><select id="ai-slv" class="modern-input">' + ['mudah', 'sedang', 'sulit'].map(n => '<option' + ((dr.slv || 'sedang') === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div></div>'
-                + '<p><button class="btn btn-primary" type="button" data-a="soal"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Membuat soal...' : 'Buat Soal') + '</button></p>';
-            if (S.soal) {
-                const done = S.soal.filter(q => q.checked), ok = done.filter(q => q.sel === q.jawaban).length;
-                h += '<div class="ai-out"><p class="ai-note"><strong>Skor: ' + ok + ' / ' + done.length + ' soal diperiksa</strong> dari ' + S.soal.length + ' soal. Pilih jawaban lalu klik Periksa.</p>'
-                    + S.soal.map((q, i) => '<div class="ai-q"><h4>' + (i + 1) + '. ' + esc(q.pertanyaan) + '</h4>'
-                        + q.pilihan.map((o, j) => '<div class="ai-opt' + (q.checked ? (j === q.jawaban ? ' ok' : (j === q.sel ? ' no' : '')) : (q.sel === j ? ' sel' : '')) + '" data-qi="' + i + '" data-oj="' + j + '" role="button" tabindex="0"><b>' + 'ABCDE'[j] + '.</b><span>' + esc(o) + '</span></div>').join('')
-                        + (q.checked ? '<div class="ai-exp"><strong>' + (q.sel === q.jawaban ? 'Benar.' : 'Jawaban benar: ' + 'ABCDE'[q.jawaban] + '.') + '</strong> ' + esc(q.pembahasan) + '</div>'
-                            : '<p><button class="btn btn-outline" type="button" data-a="cek" data-qi="' + i + '"' + (q.sel == null ? ' disabled' : '') + '>Periksa jawaban</button></p>') + '</div>').join('') + '</div>';
-            }
-            return h;
-        }
-        if (m === 'osce') {
-            let h = '<h3>Skenario OSCE</h3><p class="ai-note">Tulis tema stase. Hasilnya draf: dosen atau admin tetap perlu meninjau kebenaran klinis dan menyesuaikan dengan checklist Skills Lab.</p>'
-                + '<label class="ai-l" for="ai-otema">Tema / kasus stase</label><input id="ai-otema" class="modern-input" maxlength="400" placeholder="Contoh: anamnesis nyeri dada pada laki-laki 45 tahun" value="' + esc(dr.otema || '') + '">'
-                + '<div class="ai-grid"><div><label class="ai-l" for="ai-odur">Durasi (menit)</label><input id="ai-odur" class="modern-input" type="number" min="5" max="20" value="' + esc(dr.odur || 10) + '"></div>'
-                + '<div><label class="ai-l" for="ai-olv">Tingkat</label><select id="ai-olv" class="modern-input">' + ['mudah', 'sedang', 'sulit'].map(n => '<option' + ((dr.olv || 'sedang') === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div></div>'
-                + '<label class="ai-l" for="ai-ocat">Catatan tambahan (opsional)</label><textarea id="ai-ocat" class="modern-input" rows="2" placeholder="Contoh: fokus komunikasi, pasien cemas">' + esc(dr.ocat || '') + '</textarea>'
-                + '<p><button class="btn btn-primary" type="button" data-a="osce"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Menyusun skenario...' : 'Buat Skenario') + '</button></p>';
-            const o = S.osce;
-            if (o) {
-                const sec = (t, inner, key) => '<div class="ai-sec"><h4>' + t + '<button class="btn btn-outline" type="button" data-a="copyosce" data-k="' + key + '">Salin</button></h4>' + inner + '</div>';
-                const list = a => Array.isArray(a) && a.length ? '<ul>' + a.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
-                h += '<div class="ai-out"><h3>' + esc(o.judul || 'Skenario OSCE') + (o.durasi_menit ? ' <small>(' + esc(o.durasi_menit) + ' menit)</small>' : '') + '</h3>'
-                    + sec('Instruksi untuk peserta', '<p>' + esc(o.instruksi_peserta || '-') + '</p>', 'instruksi_peserta')
-                    + sec('Skenario pasien simulasi', '<p>' + esc(o.skenario_pasien || '-') + '</p>', 'skenario_pasien')
-                    + (o.instruksi_penguji ? sec('Instruksi untuk penguji', '<p>' + esc(o.instruksi_penguji) + '</p>', 'instruksi_penguji') : '')
-                    + sec('Checklist penilaian', (Array.isArray(o.checklist) ? o.checklist : []).map(c => '<p><strong>' + esc(c.bagian || '') + '</strong></p><ol>' + (Array.isArray(c.butir) ? c.butir : []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>').join('') || '<p>-</p>', 'checklist')
-                    + (Array.isArray(o.poin_kritis) && o.poin_kritis.length ? sec('Poin kritis', list(o.poin_kritis), 'poin_kritis') : '')
-                    + (o.catatan ? sec('Catatan', '<p>' + esc(o.catatan) + '</p>', 'catatan') : '')
-                    + '<p><button class="btn btn-outline" type="button" data-a="copyosce" data-k="all">Salin semuanya</button></p></div>';
-            }
-            return h;
-        }
         return '';
     }
 
@@ -14077,7 +14042,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
         const info = S.info;
         if (!info) return '';
         return '<div class="card"><h3>\u2699\ufe0f Pilih paket AI (admin)</h3>'
-            + '<p class="ai-note">Hanya <strong>satu paket</strong> yang aktif untuk semua fitur dan semua pengguna: Tanya Materi, Rangkum Video, Buat Soal, Skenario OSCE, dan Teman Curhat. Tidak dicampur, dan tidak berpindah sendiri ke paket lain kalau satu paket error.</p>'
+            + '<p class="ai-note">Hanya <strong>satu paket</strong> yang aktif untuk semua fitur dan semua pengguna: Tanya Materi, Rangkum Video, dan Teman Curhat. Pembuatan soal AI ada di Latihan &gt; Kelola Soal, dan skenario OSCE AI ada di tab OSCE (keduanya khusus admin). Tidak dicampur, dan tidak berpindah sendiri ke paket lain kalau satu paket error.</p>'
             + info.paket.map(p => '<label class="ai-pk' + (p.id === info.aktif ? ' on' : '') + (p.siap ? '' : ' off') + '"><input type="radio" name="ai-pk" value="' + p.id + '"' + (p.id === info.aktif ? ' checked' : '') + (p.siap ? '' : ' disabled') + '> <b>' + esc(p.label) + '</b>'
                 + (p.siap ? '' : ' <em>(kunci API belum dipasang)</em>') + '<small>' + esc(p.ket) + '</small></label>').join('')
             + '<p><button class="btn btn-primary" type="button" data-a="setpaket">Simpan paket</button></p></div>';
@@ -14093,8 +14058,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     const val = id => { const e = $(id); return e ? e.value : ''; };
     function keepDraft() {
         const g = (k, id) => { const e = $(id); if (e) S.draft[k] = e.value; };
-        g(S.mode, 'ai-in'); g('vurl', 'ai-vurl'); g('vtxt', 'ai-vtxt'); g('stopik', 'ai-stopik'); g('stxt', 'ai-stxt'); g('sn', 'ai-sn'); g('slv', 'ai-slv');
-        g('otema', 'ai-otema'); g('odur', 'ai-odur'); g('olv', 'ai-olv'); g('ocat', 'ai-ocat');
+        g(S.mode, 'ai-in'); g('vurl', 'ai-vurl'); g('vtxt', 'ai-vtxt');
     }
     async function run(fn) {
         if (S.busy) return;
@@ -14116,8 +14080,6 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     root.addEventListener('click', async e => {
         const md_ = e.target.closest('[data-mode]');
         if (md_) { keepDraft(); S.mode = md_.dataset.mode; render(); return; }
-        const opt = e.target.closest('.ai-opt');
-        if (opt && S.soal) { const q = S.soal[+opt.dataset.qi]; if (q && !q.checked) { keepDraft(); q.sel = +opt.dataset.oj; render(); } return; }
         const b = e.target.closest('[data-a]'); if (!b) return;
         const a = b.dataset.a;
         if (a === 'reload') { loadInfo(); }
@@ -14126,28 +14088,15 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
         else if (a === 'video') {
             const url = val('ai-vurl').trim(), teks = val('ai-vtxt').trim();
             run(async () => { const r = await callAI('video', { url, teks }); S.video = r.text; });
-        } else if (a === 'soal') {
-            const body = { topik: val('ai-stopik').trim(), teks: val('ai-stxt').trim(), n: +val('ai-sn') || 5, level: val('ai-slv') };
-            run(async () => { const r = await callAI('soal', body); S.soal = r.data.soal.map(q => Object.assign({ sel: null, checked: false }, q)); });
-        } else if (a === 'cek') { const q = S.soal[+b.dataset.qi]; if (q && q.sel != null) { keepDraft(); q.checked = true; render(); } }
-        else if (a === 'osce') {
-            const body = { tema: val('ai-otema').trim(), durasi: +val('ai-odur') || 10, level: val('ai-olv'), catatan: val('ai-ocat').trim() };
-            run(async () => { const r = await callAI('osce', body); S.osce = r.data; });
         } else if (a === 'copyvideo') { alert((await copy(S.video)) ? 'Rangkuman disalin.' : 'Browser menolak menyalin. Blok teks lalu salin manual.'); }
-        else if (a === 'copyosce') {
-            const o = S.osce || {}, k = b.dataset.k, fmtChk = c => (Array.isArray(c) ? c : []).map(x => (x.bagian || '') + '\n' + (Array.isArray(x.butir) ? x.butir : []).map((y, i) => (i + 1) + '. ' + y).join('\n')).join('\n\n');
-            const part = key => key === 'checklist' ? fmtChk(o.checklist) : Array.isArray(o[key]) ? o[key].map(x => '- ' + x).join('\n') : String(o[key] || '');
-            const names = { instruksi_peserta: 'INSTRUKSI PESERTA', skenario_pasien: 'SKENARIO PASIEN', instruksi_penguji: 'INSTRUKSI PENGUJI', checklist: 'CHECKLIST', poin_kritis: 'POIN KRITIS', catatan: 'CATATAN' };
-            const txt = k === 'all' ? (o.judul || 'Skenario OSCE') + '\n\n' + Object.keys(names).filter(x => o[x] && (!Array.isArray(o[x]) || o[x].length)).map(x => names[x] + '\n' + part(x)).join('\n\n') : part(k);
-            alert((await copy(txt)) ? 'Disalin.' : 'Browser menolak menyalin. Blok teks lalu salin manual.');
-        } else if (a === 'setpaket') {
+        else if (a === 'setpaket') {
             const sel = root.querySelector('input[name="ai-pk"]:checked'); if (!sel) return;
             b.disabled = true;
             try {
                 await withTimeout(invokeEdge('ai-chat', { mode: 'setpaket', paket: sel.value, adminCode: (db() && db().adminCode) || '' }), 20000);
                 S.info = await invokeEdge('ai-chat', { mode: 'info' });
                 // percakapan lama berasal dari paket sebelumnya: kosongkan supaya tidak tercampur
-                S.msgs = { chat: [], curhat: [] }; S.soal = null; S.osce = null; S.video = '';
+                S.msgs = { chat: [], curhat: [] }; S.video = '';
                 alert('Paket AI aktif sekarang: ' + paketAktif().label + '. Berlaku untuk semua fitur dan semua pengguna.');
             } catch (er) { alert('Gagal menyimpan paket: ' + (er && er.message ? er.message : er)); }
             render();
@@ -14155,8 +14104,6 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     });
     root.addEventListener('keydown', e => {
         if (e.target.id === 'ai-in' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
-        const opt = e.target.closest && e.target.closest('.ai-opt');
-        if (opt && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); opt.click(); }
     });
     root.addEventListener('input', e => { if (e.target.id === 'ai-in') S.draft[S.mode] = e.target.value; });
 
@@ -14169,7 +14116,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     };
     // kosongkan percakapan saat pindah akun (login/logout)
     const prevFinish = window.finishLogin;
-    if (typeof prevFinish === 'function') window.finishLogin = function () { const r = prevFinish.apply(this, arguments); S.msgs = { chat: [], curhat: [] }; S.soal = null; S.osce = null; S.video = ''; S.draft = {}; S.info = null; return r; };
+    if (typeof prevFinish === 'function') window.finishLogin = function () { const r = prevFinish.apply(this, arguments); S.msgs = { chat: [], curhat: [] }; S.video = ''; S.draft = {}; S.info = null; return r; };
 })();
 
 // ==========================================================================
