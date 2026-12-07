@@ -3064,6 +3064,10 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     let draftOpen = false;   // admin membuka form setup setelah sesi selesai
     let curTab = 'home', lastBanner = null, firstLoad = true, guestPoll = null;
     const fired = {};
+    let openIdx = null, restPos = null;   // stase yang dibuka setelah dipindah/ditambah; posisi sisip stase istirahat
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const mkStase = (nama, durasi, tipe) => ({ id: Date.now() + Math.floor(Math.random() * 1000), nama, durasi, tipe: tipe || undefined, probandus: null, kasus: { judul: '', skenario: '', pasien: '', instruksi: '', tugas: '', checklist: '' } });
+    const isRest = st => !!st && st.tipe === 'istirahat';
     const blank = () => ({ v: 1, status: 'setup', judul: 'OSCE', stase: [1, 2, 3, 4].map(i => ({ id: i, nama: 'Stase ' + i, durasi: 10, probandus: null, kasus: { judul: '', skenario: '', pasien: '', instruksi: '', tugas: '', checklist: '' } })), peserta: [], round: 0, roundStart: 0, startedAt: 0, warnSec: 60, autoGeser: false, sound: true, soundTheme: 'lonceng' });
 
     const main = document.querySelector('.main-content');
@@ -3164,6 +3168,13 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     .osce-toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 9999; max-width: min(92vw, 520px); padding: 14px 18px; border-radius: 14px; background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.25); cursor: pointer; display: none; line-height: 1.4; }
     .osce-toast.warn { background: #b45309; } .osce-toast.end { background: #b91c1c; }
     .osce-snd { display: none; width: 100%; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; border: 1px dashed var(--border-color); background: var(--primary-light); color: inherit; font: inherit; font-size: 14px; cursor: pointer; align-items: center; justify-content: center; text-align: center; }
+    .osce-stase.rest { border-style: dashed; background: var(--primary-light); }
+    .osce-st.rest { border-style: dashed; }
+    .osce-mvs { display: inline-flex; align-items: center; gap: 6px; }
+    .osce-mv { border: 1px solid var(--border-color); background: var(--bg-card, var(--bg-base)); color: inherit; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; font-size: 13px; line-height: 1; }
+    .osce-mv:disabled { opacity: .35; cursor: default; }
+    .osce-rest-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0 14px; padding: 10px 12px; border: 1px dashed var(--border-color); border-radius: 12px; }
+    .osce-rest-row select { flex: 1; min-width: 200px; }
     .osce-src { display: grid; gap: 6px; margin: 10px 0 14px; }
     .osce-src-r { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
     .osce-src-r b.ok { color: var(--primary); } .osce-src-r b.no { color: var(--text-muted); font-weight: 600; }
@@ -3241,6 +3252,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             root.innerHTML = v === 'run' ? runHtml() : v === 'done' ? doneHtml() : setupHtml();
         } else root.innerHTML = guestHtml();
         if (opens.length) root.querySelectorAll('details.osce-stase').forEach((d, i) => { if (opens[i] != null) d.open = opens[i]; });
+        if (openIdx != null) { root.querySelectorAll('details.osce-stase').forEach((d, i) => { d.open = (i === openIdx); }); openIdx = null; }
         paintBanner(); paintSnd(); tick();
         { const ph = $('osce-ai-pk'); if (ph && isAdmin() && typeof a9AiWidget === 'function') a9AiWidget(ph); }
     }
@@ -3304,9 +3316,13 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
                 }
             });
         }
+        // stase istirahat yang sudah ada dipertahankan di posisi relatifnya
+        const rests = []; let cnt = 0;
+        draft.stase.forEach(x => { if (isRest(x)) rests.push({ x, at: cnt }); else cnt++; });
+        rests.forEach((r, k) => list.splice(Math.min(list.length, r.at + k), 0, r.x));
         draft.stase = list;
         renderOsce();
-        alert(list.length + ' stase dibuat. Lengkapi skenario dokter dan skenario pasien tiap stase, lalu pilih probandus.');
+        alert(list.filter(x => !isRest(x)).length + ' stase dibuat' + (rests.length ? ', ' + rests.length + ' stase istirahat dipertahankan' : '') + '. Lengkapi skenario dokter dan skenario pasien tiap stase, lalu pilih probandus.');
     }
     function modulHtml() {
         const head = '<div class="card"><div class="card-header"><h3 class="card-title">\ud83d\udcda Stase dari Checklist Skills Lab</h3></div>';
@@ -3323,7 +3339,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         d.stase.forEach((x, i) => { if (x.probandus && x.probandus.nim) used[x.probandus.nim] = i; });
         return `<div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83d\ude37 Probandus (pasien)</h3><button class="btn btn-outline btn-sm" data-oact="probAuto">\ud83d\udd00 Isi acak</button></div>
           <p class="hint">Pilih mahasiswa yang berperan sebagai pasien di tiap stase. Probandus tetap di stasenya, dokter (peserta) yang berpindah. Probandus tidak boleh ikut sebagai peserta, dan tidak bisa berada di dua stase.</p>
-          ${d.stase.map((x, i) => `<div class="osce-pr"><span>${i + 1}. ${esc(x.nama)}</span><select class="modern-input" data-pr="${i}"><option value="">\u2014 belum dipilih \u2014</option>${entries.map(([nim, nama]) => {
+          ${d.stase.map((x, i) => isRest(x) ? '' : `<div class="osce-pr"><span>${i + 1}. ${esc(x.nama)}</span><select class="modern-input" data-pr="${i}"><option value="">\u2014 belum dipilih \u2014</option>${entries.map(([nim, nama]) => {
             const mine = x.probandus && x.probandus.nim === nim, ps = pes.has(nim), us = used[nim] !== undefined && used[nim] !== i;
             return `<option value="${esc(nim)}"${mine ? ' selected' : ''}${!mine && (ps || us) ? ' disabled' : ''}>${esc(nama)}${!mine && ps ? ' (peserta)' : !mine && us ? ' (stase ' + (used[nim] + 1) + ')' : ''}</option>`;
         }).join('')}</select></div>`).join('')}</div>`;
@@ -3333,6 +3349,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     function chkCount(st) { return String((st && st.kasus && st.kasus.checklist) || '').split('\n').map(x => x.trim()).filter(x => x && x[0] !== '#').length; }
     function setupHtml() {
         const d = draft, N = d.stase.length, entries = Object.entries(allowedUsers);
+        const nCase = d.stase.filter(x => !isRest(x)).length;
         const over = d.peserta.length > N;
         const probSet = new Set(d.stase.filter(x => x.probandus && x.probandus.nim).map(x => x.probandus.nim));
         return `
@@ -3349,25 +3366,32 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         ${modulHtml()}
 
         <div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83e\udde9 Stase (${N})</h3><button class="btn btn-outline btn-sm" data-oact="addStase">+ Tambah stase</button></div>
-          ${d.stase.map((st, i) => `<details class="osce-stase"${i === 0 ? ' open' : ''}><summary><span>${i + 1}. ${esc(st.nama)}${st.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}${st.probandus ? ' <small>\u00b7 pasien: ' + esc(st.probandus.nama) + '</small>' : ''}</span><span>\u23f1 ${st.durasi} menit</span></summary>
+          <p class="hint">Urutan stase = urutan rotasi. Pakai tombol \u25b2 \u25bc atau pilihan "Urutan" di dalam stase untuk memindahkan. Peserta #1 mulai di stase 1, dan seterusnya.</p>
+          <div class="osce-rest-row"><span>\u2615 <strong>Stase istirahat</strong>, sisipkan</span>
+            <select class="modern-input" data-restpos="1">${Array.from({ length: N + 1 }, (_, k) => `<option value="${k}"${(restPos == null ? N : Math.min(restPos, N)) === k ? ' selected' : ''}>${k === 0 ? 'di awal (sebelum stase 1)' : 'setelah stase ' + k + ': ' + esc(d.stase[k - 1].nama)}</option>`).join('')}</select>
+            <button class="btn btn-outline btn-sm" data-oact="addRest">\u2615 Tambah istirahat</button></div>
+          ${d.stase.map((st, i) => `<details class="osce-stase${isRest(st) ? ' rest' : ''}"${i === 0 ? ' open' : ''}><summary><span>${i + 1}. ${isRest(st) ? '\u2615 ' : ''}${esc(st.nama)}${st.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}${isRest(st) ? ' <small>(istirahat)</small>' : ''}${st.probandus ? ' <small>\u00b7 pasien: ' + esc(st.probandus.nama) + '</small>' : ''}</span><span class="osce-mvs"><button type="button" class="osce-mv" data-oact="mvUp" data-i="${i}" aria-label="Naikkan urutan"${i === 0 ? ' disabled' : ''}>\u25b2</button><button type="button" class="osce-mv" data-oact="mvDn" data-i="${i}" aria-label="Turunkan urutan"${i === N - 1 ? ' disabled' : ''}>\u25bc</button><span>\u23f1 ${st.durasi} menit</span></span></summary>
             <div class="osce-row3" style="margin-top:12px;">
               <div class="form-group"><label>Nama stase</label><input class="modern-input" data-s="${i}" data-f="nama" value="${esc(st.nama)}"></div>
-              <div class="form-group"><label>Durasi (menit)</label><input type="number" min="1" class="modern-input" data-s="${i}" data-f="durasi" value="${st.durasi}"></div></div>
+              <div class="form-group"><label>Durasi (menit)</label><input type="number" min="1" class="modern-input" data-s="${i}" data-f="durasi" value="${st.durasi}"></div>
+              <div class="form-group"><label>Urutan</label><select class="modern-input" data-mvto="${i}">${d.stase.map((_, k) => `<option value="${k + 1}"${k === i ? ' selected' : ''}>${k + 1}${k === i ? ' (sekarang)' : ''}</option>`).join('')}</select></div></div>
+            ${isRest(st) ? `<div class="form-group"><label>Catatan untuk peserta di stase istirahat (opsional)</label><textarea class="modern-input" data-s="${i}" data-f="instruksi">${esc(st.kasus.instruksi)}</textarea></div>
+            <p class="hint">Stase istirahat tidak punya skenario, probandus, tugas, atau checklist. Peserta yang berotasi ke sini hanya beristirahat selama durasinya.</p>` : `
             <div class="form-group"><label>Judul kasus</label><input class="modern-input" data-s="${i}" data-f="judul" value="${esc(st.kasus.judul)}"></div>
             <div class="form-group"><label>Skenario untuk dokter (peserta): apa yang dialami pasien</label><textarea class="modern-input" data-s="${i}" data-f="skenario">${esc(st.kasus.skenario)}</textarea></div>
             <div class="form-group"><label>Skenario untuk pasien (probandus): peran yang dimainkan, keluhan, dan cara menjawab</label><textarea class="modern-input" data-s="${i}" data-f="pasien">${esc(st.kasus.pasien)}</textarea></div>
             <div class="form-group"><label>Instruksi untuk peserta</label><textarea class="modern-input" data-s="${i}" data-f="instruksi">${esc(st.kasus.instruksi)}</textarea></div>
             <div class="form-group"><label>Tugas peserta (satu baris = satu tugas)</label><textarea class="modern-input" data-s="${i}" data-f="tugas">${esc(st.kasus.tugas)}</textarea></div>
-            <div class="form-group"><label>Checklist penilaian (hanya untuk admin/penguji, satu baris = satu butir, baris diawali # = sub judul)</label><textarea class="modern-input" data-s="${i}" data-f="checklist">${esc(st.kasus.checklist)}</textarea></div>
+            <div class="form-group"><label>Checklist penilaian (hanya untuk admin/penguji, satu baris = satu butir, baris diawali # = sub judul)</label><textarea class="modern-input" data-s="${i}" data-f="checklist">${esc(st.kasus.checklist)}</textarea></div>`}
             <button class="btn btn-danger btn-sm" data-oact="delStase" data-i="${i}">Hapus stase ini</button></details>`).join('')}
         </div>
 
         <div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:16px;">\ud83e\udd16 Buat skenario kasus dengan AI (dari stase &amp; checklist)</summary>
-          <p class="hint">AI membuat <strong>${N} kasus berbeda</strong> (satu per stase) <strong>hanya dari stase yang sudah kamu buat di atas</strong>: nama stase, jenis stase, dan checklist penilaiannya. Tidak membaca folder atau berkas Skills Lab. Skenario dibuat supaya semua butir checklist bisa dinilai. Checklist yang sudah ada <strong>tidak diubah</strong>. Hasilnya masuk ke form stase dan tetap bisa kamu edit sebelum disimpan. Buat stase dari modul Checklist dulu (kartu "Stase dari Checklist Skills Lab") atau isi nama dan checklist stase secara manual.</p>
-          <div class="osce-src">${d.stase.map((x, i) => { const n = chkCount(x); return `<div class="osce-src-r"><span>${i + 1}. ${esc(x.nama)}${x.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}</span><b class="${n ? 'ok' : 'no'}">${n ? '\u2714 ' + n + ' butir checklist' : 'belum ada checklist (AI menyusun)'}</b></div>`; }).join('')}</div>
+          <p class="hint">AI membuat <strong>${nCase} kasus berbeda</strong> (satu per stase kasus, satu permintaan per stase; stase istirahat dilewati) <strong>hanya dari stase yang sudah kamu buat di atas</strong>: nama stase, jenis stase, dan checklist penilaiannya. Tidak membaca folder atau berkas Skills Lab. Skenario dibuat supaya semua butir checklist bisa dinilai. Checklist yang sudah ada <strong>tidak diubah</strong>. Hasilnya masuk ke form stase dan tetap bisa kamu edit sebelum disimpan. Buat stase dari modul Checklist dulu (kartu "Stase dari Checklist Skills Lab") atau isi nama dan checklist stase secara manual.</p>
+          <div class="osce-src">${d.stase.map((x, i) => { if (isRest(x)) return ''; const n = chkCount(x); return `<div class="osce-src-r"><span>${i + 1}. ${esc(x.nama)}${x.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}</span><b class="${n ? 'ok' : 'no'}">${n ? '\u2714 ' + n + ' butir checklist' : 'belum ada checklist (AI menyusun)'}</b></div>`; }).join('')}</div>
           <div id="osce-ai-pk" style="margin-bottom:8px;"></div>
           <div class="form-group"><label>Arahan tambahan (opsional)</label><input id="ai-extra" class="modern-input" placeholder="Contoh: pasien dewasa, kasus rawat jalan, tingkat semester 1"></div>
-          <button class="btn btn-primary" data-oact="ai">\u2728 Buat ${N} skenario kasus</button> <span id="ai-status" class="hint"></span>
+          <button class="btn btn-primary" data-oact="ai">\u2728 Buat ${nCase} skenario kasus</button> <span id="ai-status" class="hint"></span>
         </details></div>
 
         <div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83d\udc65 Peserta (${d.peserta.length}/${N} stase)</h3>
@@ -3396,7 +3420,11 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             <button class="btn btn-primary btn-lg" data-oact="geser">${last ? '\ud83c\udfc1 Selesaikan OSCE' : '\u23ed Geser ke putaran ' + (S.round + 2)}</button>
             <button class="btn btn-outline" data-oact="sound">\ud83d\udd0a Tes suara</button>
             <button class="btn btn-danger" data-oact="stop">\u23f9 Batalkan sesi</button></div>
-          <div class="osce-grid">${S.stase.map((st, i) => { const p = occupant(i), nx = nextOcc(i), k = st.kasus || {}; return `
+          <div class="osce-grid">${S.stase.map((st, i) => { const p = occupant(i), nx = nextOcc(i), k = st.kasus || {}; if (isRest(st)) return `
+            <div class="osce-st rest"><div class="osce-st-h"><strong>\u2615 ${esc(st.nama)}</strong><small>${st.durasi} menit</small></div>
+              <div class="osce-who">\ud83e\ude91 ${p ? esc(p.nama) : '<em style="color:var(--text-muted)">kosong</em>'}</div><small>Stase istirahat</small>
+              <div class="osce-time" id="tm-${i}">--:--</div><div class="osce-bar"><i id="pb-${i}"></i></div>
+              <small>${last ? 'Putaran terakhir' : 'Setelah geser: ' + (nx ? esc(nx.nama) : '\u2014')}</small>${k.instruksi ? `<details><summary>Catatan</summary><p class="pre">${esc(k.instruksi)}</p></details>` : ''}</div>`; return `
             <div class="osce-st"><div class="osce-st-h"><strong>${esc(st.nama)}</strong><small>${st.durasi} menit</small></div>
               <div class="osce-who">\ud83e\ude7a ${p ? esc(p.nama) : '<em style="color:var(--text-muted)">kosong</em>'}</div><small>\ud83d\ude37 Pasien: ${st.probandus ? esc(st.probandus.nama) : '<em>belum dipilih</em>'}</small>
               <div class="osce-time" id="tm-${i}">--:--</div><div class="osce-bar"><i id="pb-${i}"></i></div>
@@ -3429,6 +3457,16 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         const snd = '<button type="button" class="osce-snd" id="osce-snd" data-oact="sound">\ud83d\udd07 Suara belum aktif. Ketuk di sini supaya bunyi geser terdengar.</button>';
         const top = (st, peran) => `<div class="osce-me-top"><span class="osce-chip">${esc(S.judul)}</span><span class="osce-chip">Putaran ${S.round + 1} dari ${N}</span><span class="osce-chip">${esc(st.nama)}</span><span class="osce-chip">Peran: ${peran}</span></div>
           <div class="osce-big" id="g-wrap"><div id="g-timer">--:--</div><small id="g-status">Sisa waktu di stase ini</small></div>`;
+        if (me && isRest(me.st)) {
+            const k = me.st.kasus || {}, nxs = S.round + 1 < N ? S.stase[(me.idx + S.round + 1) % N] : null;
+            return `<div class="card">${snd}
+          ${top(me.st, 'Istirahat')}
+          <h3>\u2615 Waktu istirahat</h3>
+          <p class="pre">Tarik napas, minum, dan rileks. Tidak ada tugas di stase ini.</p>
+          ${k.instruksi ? `<div class="osce-sec"><h4>Catatan</h4><p class="pre">${esc(k.instruksi)}</p></div>` : ''}
+          ${nxs ? `<div class="osce-sec"><h4>Setelah geser kamu ke</h4><p class="pre">${esc(nxs.nama)}</p></div>` : ''}
+          <p class="hint">Saat waktu habis, tunggu aba-aba geser dari admin. Layar ini otomatis berganti.</p></div>`;
+        }
         if (me) {
             const k = me.st.kasus || {}, pr = me.st.probandus;
             return `<div class="card">${snd}
@@ -3500,14 +3538,15 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         if (!draft.peserta.length) return alert('Pilih minimal satu peserta.');
         if (draft.peserta.length > N) return alert(`Peserta (${draft.peserta.length}) lebih banyak dari stase (${N}).`);
         if (draft.stase.some(s => !(s.durasi >= 1))) return alert('Durasi tiap stase minimal 1 menit.');
-        const kosong = draft.stase.filter(s => !String(s.kasus.skenario).trim()).length;
+        if (!draft.stase.some(s => !isRest(s))) return alert('Minimal satu stase kasus (bukan istirahat).');
+        const kosong = draft.stase.filter(s => !isRest(s) && !String(s.kasus.skenario).trim()).length;
         if (kosong && !confirm(`${kosong} stase belum punya skenario soal. Tetap mulai?`)) return;
         const pset = new Set(draft.peserta.map(x => x.nim)), prs = draft.stase.map(x => x.probandus && x.probandus.nim).filter(Boolean);
         if (prs.some(n => pset.has(n))) return alert('Ada probandus yang juga terdaftar sebagai peserta. Pilih satu peran saja.');
         if (new Set(prs).size !== prs.length) return alert('Satu probandus tidak bisa berada di dua stase sekaligus.');
-        const tanpaPr = draft.stase.filter(x => !x.probandus).length;
+        const tanpaPr = draft.stase.filter(x => !isRest(x) && !x.probandus).length;
         if (tanpaPr && !confirm(`${tanpaPr} stase belum punya probandus. Tetap mulai?`)) return;
-        const tanpaPs = draft.stase.filter(x => !String(x.kasus.pasien || '').trim()).length;
+        const tanpaPs = draft.stase.filter(x => !isRest(x) && !String(x.kasus.pasien || '').trim()).length;
         if (tanpaPs && !confirm(`${tanpaPs} stase belum punya skenario pasien. Tetap mulai?`)) return;
         if (!confirm('Mulai OSCE sekarang? Timer berjalan dan peserta langsung melihat soalnya.')) return;
         ctx(); const now = Date.now();
@@ -3517,42 +3556,94 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     }
 
     // ---- AI: sumber HANYA stase yang sudah dibuat (nama, jenis, checklist), bukan berkas Skills Lab ----
+    // v4.3.3: satu permintaan per stase (jawaban pendek, tidak terpotong), nama field dibaca toleran, hasil langsung dimasukkan ke form stase.
+    const flat = v => {
+        if (v == null) return '';
+        if (Array.isArray(v)) return v.map(flat).filter(Boolean).join('\n');
+        if (typeof v === 'object') return Object.entries(v).map(([k, x]) => { const t = flat(x); return t ? (/^\d+$/.test(k) ? '' : k + ': ') + t : ''; }).filter(Boolean).join('\n');
+        return String(v).trim();
+    };
+    const normKey = k => String(k).toLowerCase().replace(/[^a-z]/g, '');
+    const pick = (o, keys) => {
+        for (const k of keys) { const t = flat(o[k]); if (t) return t; }
+        const want = keys.map(normKey);
+        for (const k of Object.keys(o)) { if (want.includes(normKey(k))) { const t = flat(o[k]); if (t) return t; } }
+        return '';
+    };
+    const baris = t => String(t || '').split('\n').map(x => x.replace(/^\s*(?:\d+[.)]|[-*\u2022])\s+/, '').trim()).filter(Boolean).join('\n');
+    function caseObj(v) {
+        if (Array.isArray(v)) v = v[0];
+        if (v && typeof v === 'object') for (const k of ['kasus', 'case', 'cases', 'stase', 'data', 'hasil']) { if (v[k] && typeof v[k] === 'object') { const x = Array.isArray(v[k]) ? v[k][0] : v[k]; if (x && typeof x === 'object') return x; } }
+        return (v && typeof v === 'object') ? v : null;
+    }
     async function aiGenerate() {
         if (!isAdmin()) return alert('Fitur AI skenario OSCE khusus admin.');
         if (!supabaseClient) return alert('Koneksi ke server belum siap.');
-        const n = draft.stase.length, st = $('ai-status');
-        const adaIsi = draft.stase.some(s => chkCount(s) > 0 || !/^stase \d+$/i.test(String(s.nama || '').trim()));
+        const st = $('ai-status'), idxs = draft.stase.map((x, i) => i).filter(i => !isRest(draft.stase[i])), n = idxs.length;
+        if (!n) return alert('Belum ada stase kasus. Tambahkan stase dulu (stase istirahat tidak dibuatkan skenario).');
+        const adaIsi = idxs.some(i => chkCount(draft.stase[i]) > 0 || !/^stase \d+$/i.test(String(draft.stase[i].nama || '').trim()));
         if (!adaIsi) return alert('Belum ada stase yang bisa dijadikan sumber. Buat stase dari modul Checklist, atau isi nama dan checklist stase dulu.');
-        if (draft.stase.some(s => String(s.kasus.skenario).trim()) && !confirm('Skenario yang sudah terisi akan ditimpa hasil AI. Lanjutkan?')) return;
-        st.textContent = '\u23f3 AI sedang menyusun skenario dari stase dan checklist, tunggu sekitar 20-60 detik...';
-        try {
-            const staseInfo = draft.stase.map((s, i) => ({ no: i + 1, nama: s.nama, tipe: s.tipe || 'manual', modul: s.modul || '', durasi: s.durasi, checklist: String((s.kasus && s.kasus.checklist) || '').slice(0, 2500) }));
-            const teks = 'DAFTAR STASE OSCE (sumber satu-satunya untuk membuat skenario)\n\n'
-                + draft.stase.map((s, i) => {
-                    const k = s.kasus || {}, ck = staseInfo[i].checklist;
-                    return 'STASE ' + (i + 1) + ': ' + s.nama + (s.tipe === 'integrasi' ? ' [stase integrasi]' : '') + (s.modul ? ' [modul: ' + s.modul + ']' : '') + ' (' + s.durasi + ' menit)\n'
-                        + (k.instruksi ? 'Instruksi: ' + k.instruksi + '\n' : '') + (k.tugas ? 'Tugas:\n' + k.tugas + '\n' : '')
-                        + (ck ? 'CHECKLIST PENILAIAN:\n' + ck : 'CHECKLIST: (belum ada, buatkan)');
-                }).join('\n\n');
-            const aturan = 'ATURAN: buat TEPAT ' + n + ' kasus, urut sesuai stase (kasus ke-i untuk stase ke-i). Gunakan HANYA nama stase dan checklist yang diberikan sebagai acuan, jangan menambah topik di luar itu. '
-                + 'Skenario, pasien, instruksi, dan tugas harus memungkinkan SEMUA butir checklist stase itu dinilai. Untuk stase integrasi, kaitkan beberapa pemeriksaan dari modul-modul yang tercantum. '
-                + 'Jika stase sudah punya checklist, JANGAN mengubahnya. Jika checklist kosong, susun checklist baru (baris biasa = butir, baris berawalan "# " = sub judul).';
-            const skema = '{"kasus":[{"nama":"nama stase","judul":"judul kasus","skenario":"apa yang dialami pasien (dibaca peserta)","pasien":"peran pasien/probandus: keluhan, riwayat, cara menjawab","instruksi":"instruksi untuk peserta","tugas":["tugas 1","tugas 2"],"checklist":["# sub judul","butir penilaian"]}]}';
-            const data = await a9AiJson({ system: 'Kamu penyusun soal OSCE untuk mahasiswa kedokteran di Indonesia. Semua kasus fiktif, bukan pasien nyata. Tulis dalam Bahasa Indonesia. Jawab HANYA dengan satu objek JSON valid tanpa teks lain dan tanpa markdown, berbentuk: ' + skema, user: teks + '\n\n' + ((($('ai-extra') || {}).value || '') + '\n\n' + aturan).trim() });
-            if (!data || !Array.isArray(data.kasus)) throw new Error('Respons tidak valid');
-            data.kasus.slice(0, n).forEach((k, i) => {
-                const j = x => Array.isArray(x) ? x.join('\n') : String(x || '');
-                const st0 = draft.stase[i], old = st0.kasus || {}, tetap = st0.tipe === 'modul' || st0.tipe === 'integrasi';
-                st0.kasus = {
-                    judul: tetap ? old.judul : j(k.judul), skenario: j(k.skenario), pasien: j(k.pasien || k.skenarioPasien) || old.pasien || '',
-                    instruksi: tetap ? old.instruksi : j(k.instruksi), tugas: tetap ? old.tugas : j(k.tugas), checklist: (tetap || String(old.checklist || '').trim()) ? old.checklist : j(k.checklist)
+        if (idxs.some(i => String(draft.stase[i].kasus.skenario).trim()) && !confirm('Skenario yang sudah terisi akan ditimpa hasil AI. Lanjutkan?')) return;
+        const skema = '{"nama":"nama stase","judul":"judul kasus","skenario":"apa yang dialami pasien (dibaca peserta)","pasien":"peran pasien/probandus: keluhan, riwayat, cara menjawab","instruksi":"instruksi untuk peserta","tugas":["tugas 1","tugas 2"],"checklist":["# sub judul","butir penilaian"]}';
+        const system = 'Kamu penyusun soal OSCE untuk mahasiswa kedokteran di Indonesia. Semua kasus fiktif, bukan pasien nyata. Tulis dalam Bahasa Indonesia. Buat TEPAT SATU kasus untuk stase yang diberikan. Jawab HANYA dengan satu objek JSON valid (bukan array, tanpa teks lain, tanpa markdown) berbentuk: ' + skema;
+        const extra = String((($('ai-extra') || {}).value) || '').trim().slice(0, 300);
+        const judulSudah = [], gagal = [], terisi = []; window.__osceAIraw = [];
+        for (let k = 0; k < n; k++) {
+            const i = idxs[k], s0 = draft.stase[i], kk = s0.kasus || {};
+            const tetap = s0.tipe === 'modul' || s0.tipe === 'integrasi';
+            if (st) st.textContent = '\u23f3 AI menyusun stase ' + (k + 1) + ' dari ' + n + ': ' + s0.nama + ' ...';
+            const ck = String(kk.checklist || '').slice(0, 2000);
+            const user = 'STASE ' + (k + 1) + ' dari ' + n + ': ' + s0.nama + (s0.tipe === 'integrasi' ? ' [stase integrasi: pemeriksaan lengkap]' : '') + ' (' + s0.durasi + ' menit)\n'
+                + (kk.instruksi ? 'Instruksi yang sudah ada: ' + String(kk.instruksi).slice(0, 400) + '\n' : '')
+                + (ck ? 'CHECKLIST PENILAIAN (acuan; semua butir harus bisa dinilai; jangan diubah):\n' + ck : 'CHECKLIST: belum ada, susun 8-15 butir (baris biasa = butir, "# " = sub judul).')
+                + (judulSudah.length ? '\n\nKasus stase lain sudah dipakai, buat yang berbeda: ' + judulSudah.join('; ') : '')
+                + (extra ? '\n\nArahan tambahan: ' + extra : '')
+                + '\n\nGunakan HANYA stase dan checklist di atas sebagai acuan. Isi semua field JSON, termasuk "skenario", "pasien", dan "tugas" (daftar langkah yang dilakukan peserta).';
+            try {
+                const raw = await a9AiRaw({ system, user, timeout: 120000, onWait: w => { if (st) st.textContent = '\u23f3 Paket AI membatasi pemakaian, menunggu ' + w + ' detik ...'; } });
+                window.__osceAIraw.push({ stase: s0.nama, raw });
+                let v; try { v = a9AiParseJson(raw); } catch (e) { throw new Error('jawaban AI bukan JSON: "' + String(raw).replace(/\s+/g, ' ').slice(0, 140) + '..."'); }
+                const o = caseObj(v); if (!o) throw new Error('bentuk jawaban AI tidak dikenali');
+                const hasil = {
+                    judul: pick(o, ['judul', 'title', 'namakasus', 'judulkasus']), skenario: pick(o, ['skenario', 'skenariodokter', 'scenario', 'vignette', 'cerita', 'kasus']),
+                    pasien: pick(o, ['pasien', 'skenariopasien', 'peranpasien', 'patient', 'probandus']), instruksi: pick(o, ['instruksi', 'instruction', 'instruksipeserta']),
+                    tugas: baris(pick(o, ['tugas', 'tugaspeserta', 'tasks', 'task'])), checklist: pick(o, ['checklist', 'penilaian', 'ceklis']), nama: pick(o, ['nama', 'namastase'])
                 };
-                if (!tetap && k.nama && /^stase \d+$/i.test(st0.nama)) st0.nama = String(k.nama);
-            });
-            renderOsce(); alert('Skenario dari AI sudah masuk. Periksa & edit dulu, lalu Simpan setelan.');
-        } catch (e) { console.error(e); st.textContent = ''; alert('AI gagal: ' + (e.message || e)); }
+                if (!hasil.skenario && !hasil.pasien) throw new Error('jawaban AI tidak berisi skenario');
+                if (!hasil.tugas) {
+                    const subs = String(hasil.checklist || kk.checklist || '').split('\n').map(x => x.trim()).filter(x => x[0] === '#').map(x => 'Lakukan: ' + x.replace(/^#+\s*/, ''));
+                    hasil.tugas = subs.length ? subs.join('\n') : 'Lakukan ' + s0.nama + ' sesuai prosedur';
+                }
+                const lama = String(kk.tugas || '').trim(), lamaIns = String(kk.instruksi || '').trim(), lamaCk = String(kk.checklist || '').trim();
+                s0.kasus = {
+                    judul: (tetap && kk.judul) ? kk.judul : (hasil.judul || kk.judul || s0.nama),
+                    skenario: hasil.skenario, pasien: hasil.pasien || kk.pasien || '',
+                    instruksi: lamaIns || hasil.instruksi,
+                    tugas: (tetap && lama) ? lama : hasil.tugas,
+                    checklist: lamaCk ? kk.checklist : hasil.checklist
+                };
+                if (!tetap && hasil.nama && /^stase \d+$/i.test(String(s0.nama).trim())) s0.nama = hasil.nama;
+                judulSudah.push(s0.kasus.judul || s0.nama); terisi.push(i);
+            } catch (e) { console.error(e); gagal.push(s0.nama + ': ' + (e.message || e)); }
+            if (k < n - 1) await wait(500);
+        }
+        if (terisi.length) openIdx = terisi[0];
+        renderOsce();
+        const ringkas = terisi.length + ' dari ' + n + ' stase terisi' + (gagal.length ? '. Gagal: ' + gagal.length : '.');
+        const s2 = $('ai-status'); if (s2) s2.textContent = ringkas;
+        if (terisi.length && !gagal.length) alert('Selesai: ' + n + ' skenario sudah masuk ke form stase (skenario, pasien, instruksi, tugas, checklist). Periksa & edit dulu, lalu Simpan setelan.');
+        else if (terisi.length) alert(ringkas + '\n\n' + gagal.join('\n') + '\n\nStase yang gagal bisa dicoba lagi dengan menekan tombol AI.');
+        else alert('AI gagal mengisi stase.\n\n' + gagal.join('\n') + '\n\nCek apakah paket AI aktif sudah benar (kartu paket di atas) dan coba lagi.');
     }
 
+    function moveStase(i, j) {
+        if (!draft || i === j || j < 0 || j >= draft.stase.length || i < 0 || i >= draft.stase.length) return;
+        const [x] = draft.stase.splice(i, 1); draft.stase.splice(j, 0, x); openIdx = j; renderOsce();
+    }
+    function addRest() {
+        const N = draft.stase.length, pos = restPos == null ? N : Math.max(0, Math.min(N, restPos));
+        draft.stase.splice(pos, 0, mkStase('Istirahat', 5, 'istirahat')); restPos = pos + 1; openIdx = pos; renderOsce();
+    }
 
     // ---- event delegasi di tab OSCE ----
     const tabO = $('tab-osce');
@@ -3570,7 +3661,9 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         if (t.dataset.pr !== undefined && draft) {
             const x = draft.stase[+t.dataset.pr]; if (x) x.probandus = t.value ? { nim: t.value, nama: allowedUsers[t.value] } : null;
             renderOsce();
-        } else if (t.dataset.mod !== undefined) { modSel[t.dataset.mod] = t.checked; }
+        } else if (t.dataset.mvto !== undefined && draft) { moveStase(+t.dataset.mvto, +t.value - 1); }
+        else if (t.dataset.restpos !== undefined) { restPos = +t.value; }
+        else if (t.dataset.mod !== undefined) { modSel[t.dataset.mod] = t.checked; }
         else if (t.dataset.intcb !== undefined) { addInt = t.checked; }
         else if (t.dataset.p !== undefined && draft) {
             const nim = t.dataset.p, i = draft.peserta.findIndex(p => p.nim === nim);
@@ -3580,6 +3673,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     });
     tabO.addEventListener('click', async e => {
         const b = e.target.closest('[data-oact]'); if (!b) return; const a = b.dataset.oact; ctx();
+        if (b.closest('summary')) e.preventDefault();   // tombol urutan di judul stase tidak membuka/menutup stase
         if (a === 'sound') { testSound(); return; }
         if (!isAdmin()) return;
         if (a === 'geser') geser(false);
@@ -3587,8 +3681,11 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         else if (a === 'newSession') { draftOpen = true; initDraft(); renderOsce(); }
         else if (a === 'resetAll') { if (confirm('Hapus sesi OSCE ini?')) { draftOpen = false; draft = null; if (await persist(blank())) { initDraft(); injectPill(); renderOsce(); } } }
         else if (!draft) return;
-        else if (a === 'addStase') { const n = draft.stase.length; draft.stase.push({ id: Date.now(), nama: 'Stase ' + (n + 1), durasi: draft.stase[n - 1] ? draft.stase[n - 1].durasi : 10, probandus: null, kasus: { judul: '', skenario: '', pasien: '', instruksi: '', tugas: '', checklist: '' } }); renderOsce(); }
+        else if (a === 'addStase') { const n = draft.stase.length, kasusAkhir = draft.stase.filter(x => !isRest(x)).pop(); draft.stase.push(mkStase('Stase ' + (n + 1), kasusAkhir ? kasusAkhir.durasi : 10)); openIdx = n; renderOsce(); }
         else if (a === 'delStase') { if (draft.stase.length <= 1) return alert('Minimal satu stase.'); if (confirm('Hapus stase ini?')) { draft.stase.splice(+b.dataset.i, 1); renderOsce(); } }
+        else if (a === 'mvUp') moveStase(+b.dataset.i, +b.dataset.i - 1);
+        else if (a === 'mvDn') moveStase(+b.dataset.i, +b.dataset.i + 1);
+        else if (a === 'addRest') addRest();
         else if (a === 'selAll') { const prSet = new Set(draft.stase.filter(x => x.probandus && x.probandus.nim).map(x => x.probandus.nim)); draft.peserta = Object.entries(allowedUsers).filter(([nim]) => !prSet.has(nim)).map(([nim, nama]) => ({ nim, nama })); renderOsce(); }
         else if (a === 'selNone') { draft.peserta = []; renderOsce(); }
         else if (a === 'shuffle') { for (let i = draft.peserta.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [draft.peserta[i], draft.peserta[j]] = [draft.peserta[j], draft.peserta[i]]; } renderOsce(); }
@@ -3602,7 +3699,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             const pool = Object.keys(allowedUsers).filter(n => !pes.has(n) && !used.has(n));
             for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
             let kurang = 0;
-            draft.stase.forEach(x => { if (!x.probandus) { const n = pool.pop(); if (n) x.probandus = { nim: n, nama: allowedUsers[n] }; else kurang++; } });
+            draft.stase.forEach(x => { if (!x.probandus && !isRest(x)) { const n = pool.pop(); if (n) x.probandus = { nim: n, nama: allowedUsers[n] }; else kurang++; } });
             renderOsce(); if (kurang) alert(kurang + ' stase belum dapat probandus karena mahasiswa yang tersisa kurang.');
         }
     });
@@ -9569,7 +9666,7 @@ let LATIHAN_BANK = [];
 //   Pengaturan (tombol di samping nama): profil, password, email pemulihan, notifikasi, versi web.
 //   Admin: panel "password mahasiswa" yang meminta kode khusus.
 // ==========================================================================
-const APP_VERSION = '4.3.2';
+const APP_VERSION = '4.3.3';
 const APP_BUILD = '2026-12-07';   // ubah dua baris ini setiap kali web diperbarui, lalu tambahkan juga barisnya di script.js (daftar VERSI)
 // URL Web App Apps Script "email-reset.gs" (lihat PANDUAN-LOGIN.md langkah 2). Kosong = lupa password nonaktif.
 const RESET_MAIL_URL = '';
