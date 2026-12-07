@@ -3047,6 +3047,9 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     .osce-toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 9999; max-width: min(92vw, 520px); padding: 14px 18px; border-radius: 14px; background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.25); cursor: pointer; display: none; line-height: 1.4; }
     .osce-toast.warn { background: #b45309; } .osce-toast.end { background: #b91c1c; }
     .osce-snd { display: none; width: 100%; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; border: 1px dashed var(--border-color); background: var(--primary-light); color: inherit; font: inherit; font-size: 14px; cursor: pointer; align-items: center; justify-content: center; text-align: center; }
+    .osce-src { display: grid; gap: 6px; margin: 10px 0 14px; }
+    .osce-src-r { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+    .osce-src-r b.ok { color: var(--primary); } .osce-src-r b.no { color: var(--text-muted); font-weight: 600; }
     .osce-ckh { font-size: 13px; font-weight: 700; color: var(--primary); margin: 12px 0 4px; }
     .osce-pr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border-color); }
     .osce-pr .modern-input { margin: 0; }
@@ -3208,11 +3211,12 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         }).join('')}</select></div>`).join('')}</div>`;
     }
 
+    // jumlah butir checklist (baris biasa; baris berawalan "#" = sub judul) pada satu stase
+    function chkCount(st) { return String((st && st.kasus && st.kasus.checklist) || '').split('\n').map(x => x.trim()).filter(x => x && x[0] !== '#').length; }
     function setupHtml() {
         const d = draft, N = d.stase.length, entries = Object.entries(allowedUsers);
         const over = d.peserta.length > N;
         const probSet = new Set(d.stase.filter(x => x.probandus && x.probandus.nim).map(x => x.probandus.nim));
-        const opts = (dbData.skills_lab || []).map((it, i) => it.link && it.link !== '#' ? `<option value="${i}">${esc(it.nama)}</option>` : '').join('');
         return `
         <div class="card"><div class="card-header"><h3 class="card-title">\ud83e\ude7a OSCE \u00b7 Pengaturan Sesi</h3></div>
           <p class="report-hint">Alur: \u2460 (opsional) ambil stase dari modul Checklist Skills Lab \u2461 isi skenario dokter dan skenario pasien tiap stase \u2462 pilih peserta (dokter) dan probandus (pasien) \u2463 Simpan \u2464 Mulai. Tiap peserta mendapat kasus berbeda lalu berpindah (geser) setiap putaran sampai semua stase terlewati. Probandus tetap di stasenya.</p>
@@ -3240,13 +3244,11 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             <button class="btn btn-danger btn-sm" data-oact="delStase" data-i="${i}">Hapus stase ini</button></details>`).join('')}
         </div>
 
-        <div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:16px;">\ud83e\udd16 Buat soal kasus dengan AI (dari berkas Skills Lab)</summary>
-          <p class="hint">AI membuat <strong>${N} kasus berbeda</strong> (satu per stase) dari materi yang kamu pilih. Hasilnya masuk ke form stase di atas dan <strong>tetap bisa kamu edit</strong> sebelum disimpan. Stase dari modul Checklist tetap memakai checklist dan tugasnya sendiri, AI hanya mengisi skenario. Skenario pasien terisi otomatis hanya bila layanan AI mengirimkannya, kalau tidak isi manual. Format berkas yang didukung: PDF atau teks. Berkas Word/PPT: ekspor ke PDF dulu. Link Google Drive tidak bisa dibaca langsung, unduh dulu lalu unggah di kolom kedua.</p>
-          <div class="form-group"><label>\u2460 Pilih berkas Skills Lab (yang diunggah ke portal)</label><select id="ai-src" class="modern-input"><option value="">\u2014 tidak dipakai \u2014</option>${opts}</select></div>
-          <div class="form-group"><label>\u2461 Atau unggah PDF/TXT dari perangkat</label><input type="file" id="ai-file" class="modern-input" accept=".pdf,.txt,.md"></div>
-          <div class="form-group"><label>\u2462 Atau tempel teks materi</label><textarea id="ai-text" class="modern-input" style="height:90px;"></textarea></div>
-          <div class="form-group"><label>Arahan tambahan (opsional)</label><input id="ai-extra" class="modern-input" placeholder="Contoh: fokus keterampilan anamnesis, tingkat semester 5"></div>
-          <button class="btn btn-primary" data-oact="ai">\u2728 Buat ${N} soal kasus</button> <span id="ai-status" class="hint"></span>
+        <div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:16px;">\ud83e\udd16 Buat skenario kasus dengan AI (dari stase &amp; checklist)</summary>
+          <p class="hint">AI membuat <strong>${N} kasus berbeda</strong> (satu per stase) <strong>hanya dari stase yang sudah kamu buat di atas</strong>: nama stase, jenis stase, dan checklist penilaiannya. Tidak membaca folder atau berkas Skills Lab. Skenario dibuat supaya semua butir checklist bisa dinilai. Checklist yang sudah ada <strong>tidak diubah</strong>. Hasilnya masuk ke form stase dan tetap bisa kamu edit sebelum disimpan. Buat stase dari modul Checklist dulu (kartu "Stase dari Checklist Skills Lab") atau isi nama dan checklist stase secara manual.</p>
+          <div class="osce-src">${d.stase.map((x, i) => { const n = chkCount(x); return `<div class="osce-src-r"><span>${i + 1}. ${esc(x.nama)}${x.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}</span><b class="${n ? 'ok' : 'no'}">${n ? '\u2714 ' + n + ' butir checklist' : 'belum ada checklist (AI menyusun)'}</b></div>`; }).join('')}</div>
+          <div class="form-group"><label>Arahan tambahan (opsional)</label><input id="ai-extra" class="modern-input" placeholder="Contoh: pasien dewasa, kasus rawat jalan, tingkat semester 1"></div>
+          <button class="btn btn-primary" data-oact="ai">\u2728 Buat ${N} skenario kasus</button> <span id="ai-status" class="hint"></span>
         </details></div>
 
         <div class="card"><div class="card-header flex-between"><h3 class="card-title">\ud83d\udc65 Peserta (${d.peserta.length}/${N} stase)</h3>
@@ -3395,35 +3397,28 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         if (await persist(nx)) { injectPill(); renderOsce(); }
     }
 
-    // ---- AI ----
-    const toB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+    // ---- AI: sumber HANYA stase yang sudah dibuat (nama, jenis, checklist), bukan berkas Skills Lab ----
     async function aiGenerate() {
         if (!isAdmin()) return alert('Fitur AI skenario OSCE khusus admin.');
         if (!supabaseClient) return alert('Koneksi ke server belum siap.');
-        const n = draft.stase.length, st = $('ai-status'); let pdf = null, text = ($('ai-text').value || '').trim(), blob = null, name = '';
-        const f = $('ai-file').files[0], sel = $('ai-src').value;
-        if (f) { blob = f; name = f.name; }
-        else if (sel !== '') {
-            const it = (dbData.skills_lab || [])[+sel];
-            try { const r = await fetch(it.link); if (!r.ok) throw new Error(r.status); blob = await r.blob(); name = it.link.split('?')[0]; }
-            catch (e) { return alert('Berkas tidak bisa dibaca langsung (mungkin link Google Drive). Unduh dulu lalu unggah di kolom \u2461, atau tempel teksnya.'); }
-        }
-        if (blob) {
-            if (/\.pdf$/i.test(name) || blob.type === 'application/pdf') pdf = await toB64(blob);
-            else if (/\.(txt|md)$/i.test(name) || (blob.type || '').startsWith('text/')) text += '\n' + await blob.text();
-            else return alert('Format belum didukung. Gunakan PDF atau teks (Word/PPT: ekspor ke PDF).');
-        }
-        if (!pdf && !text) return alert('Pilih berkas atau tempel teks materi terlebih dulu.');
-        if (pdf && pdf.length > 6000000) return alert('PDF terlalu besar (maks sekitar 4 MB). Pecah atau kompres dulu.');
-        if (draft.stase.some(s => String(s.kasus.skenario).trim()) && !confirm('Soal yang sudah terisi akan ditimpa hasil AI. Lanjutkan?')) return;
-        st.textContent = '\u23f3 AI sedang menyusun soal, tunggu sekitar 20-60 detik...';
+        const n = draft.stase.length, st = $('ai-status');
+        const adaIsi = draft.stase.some(s => chkCount(s) > 0 || !/^stase \d+$/i.test(String(s.nama || '').trim()));
+        if (!adaIsi) return alert('Belum ada stase yang bisa dijadikan sumber. Buat stase dari modul Checklist, atau isi nama dan checklist stase dulu.');
+        if (draft.stase.some(s => String(s.kasus.skenario).trim()) && !confirm('Skenario yang sudah terisi akan ditimpa hasil AI. Lanjutkan?')) return;
+        st.textContent = '\u23f3 AI sedang menyusun skenario dari stase dan checklist, tunggu sekitar 20-60 detik...';
         try {
-            // konteks stase terlampir (nama, jenis, modul, checklist) agar skenario sesuai stase & checklistnya
             const staseInfo = draft.stase.map((s, i) => ({ no: i + 1, nama: s.nama, tipe: s.tipe || 'manual', modul: s.modul || '', durasi: s.durasi, checklist: String((s.kasus && s.kasus.checklist) || '').slice(0, 2500) }));
-            const konteks = 'ATURAN: buat TEPAT ' + n + ' kasus, urut sesuai stase di bawah (kasus ke-i untuk stase ke-i). Skenario, pasien, instruksi, dan tugas harus sesuai topik stase dan memungkinkan SEMUA butir checklistnya dinilai. '
-                + 'Jika stase sudah punya checklist, JANGAN mengubahnya, pakai sebagai acuan. Jika checklist kosong, susun checklist baru (baris biasa = butir, baris berawalan "# " = sub judul).\n'
-                + staseInfo.map(s => 'STASE ' + s.no + ': ' + s.nama + (s.modul ? ' [modul: ' + s.modul + ']' : '') + ' (' + s.durasi + ' menit)\n' + (s.checklist ? 'CHECKLIST TERLAMPIR:\n' + s.checklist : 'CHECKLIST: (belum ada, buatkan)')).join('\n\n');
-            const data = await invokeEdge('osce-ai', { n, pdf, text, extra: (($('ai-extra').value || '') + '\n\n' + konteks).trim(), stase: staseInfo, judul: draft.judul, adminCode: dbData.adminCode || 'A9ACOR' });
+            const teks = 'DAFTAR STASE OSCE (sumber satu-satunya untuk membuat skenario)\n\n'
+                + draft.stase.map((s, i) => {
+                    const k = s.kasus || {}, ck = staseInfo[i].checklist;
+                    return 'STASE ' + (i + 1) + ': ' + s.nama + (s.tipe === 'integrasi' ? ' [stase integrasi]' : '') + (s.modul ? ' [modul: ' + s.modul + ']' : '') + ' (' + s.durasi + ' menit)\n'
+                        + (k.instruksi ? 'Instruksi: ' + k.instruksi + '\n' : '') + (k.tugas ? 'Tugas:\n' + k.tugas + '\n' : '')
+                        + (ck ? 'CHECKLIST PENILAIAN:\n' + ck : 'CHECKLIST: (belum ada, buatkan)');
+                }).join('\n\n');
+            const aturan = 'ATURAN: buat TEPAT ' + n + ' kasus, urut sesuai stase (kasus ke-i untuk stase ke-i). Gunakan HANYA nama stase dan checklist yang diberikan sebagai acuan, jangan menambah topik di luar itu. '
+                + 'Skenario, pasien, instruksi, dan tugas harus memungkinkan SEMUA butir checklist stase itu dinilai. Untuk stase integrasi, kaitkan beberapa pemeriksaan dari modul-modul yang tercantum. '
+                + 'Jika stase sudah punya checklist, JANGAN mengubahnya. Jika checklist kosong, susun checklist baru (baris biasa = butir, baris berawalan "# " = sub judul).';
+            const data = await invokeEdge('osce-ai', { n, pdf: null, text: teks, extra: (($('ai-extra').value || '') + '\n\n' + aturan).trim(), stase: staseInfo, judul: draft.judul, adminCode: dbData.adminCode || 'A9ACOR' });
             if (!data || !Array.isArray(data.kasus)) throw new Error('Respons tidak valid');
             data.kasus.slice(0, n).forEach((k, i) => {
                 const j = x => Array.isArray(x) ? x.join('\n') : String(x || '');
@@ -3434,9 +3429,10 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
                 };
                 if (!tetap && k.nama && /^stase \d+$/i.test(st0.nama)) st0.nama = String(k.nama);
             });
-            renderOsce(); alert('Soal dari AI sudah masuk. Periksa & edit dulu, lalu Simpan setelan.');
+            renderOsce(); alert('Skenario dari AI sudah masuk. Periksa & edit dulu, lalu Simpan setelan.');
         } catch (e) { console.error(e); st.textContent = ''; alert('AI gagal: ' + (e.message || e)); }
     }
+
 
     // ---- event delegasi di tab OSCE ----
     const tabO = $('tab-osce');
@@ -9453,8 +9449,8 @@ let LATIHAN_BANK = [];
 //   Pengaturan (tombol di samping nama): profil, password, email pemulihan, notifikasi, versi web.
 //   Admin: panel "password mahasiswa" yang meminta kode khusus.
 // ==========================================================================
-const APP_VERSION = '4.3.0';
-const APP_BUILD = '2026-12-06';   // ubah dua baris ini setiap kali web diperbarui, lalu tambahkan juga barisnya di script.js (daftar VERSI)
+const APP_VERSION = '4.3.1';
+const APP_BUILD = '2026-12-07';   // ubah dua baris ini setiap kali web diperbarui, lalu tambahkan juga barisnya di script.js (daftar VERSI)
 // URL Web App Apps Script "email-reset.gs" (lihat PANDUAN-LOGIN.md langkah 2). Kosong = lupa password nonaktif.
 const RESET_MAIL_URL = '';
 window.A9_VERSION = APP_VERSION;
@@ -14120,7 +14116,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
 })();
 
 // ==========================================================================
-// BAGIAN 38 - VERSI 4.3.0: TEMA NATAL (dua tema) + COUNTDOWN "ROAD TO GRAND CLOSING"
+// BAGIAN 38 - VERSI 4.3.0 (countdown dirapikan di 4.3.1): TEMA NATAL (dua tema) + COUNTDOWN "ROAD TO GRAND CLOSING"
 //   Tema: "Natal" (gelap: hijau pinus, merah, emas) dan "Salju" (terang). Dipilih lewat Pengaturan > Tampilan.
 //   Isi tema: latar hutan pinus statis, salju turun ringan (bisa dimatikan; otomatis mati bila perangkat
 //   meminta gerak dikurangi, dan saat CBT ujian), untaian lampu di kartu sapaan.
@@ -14200,18 +14196,24 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     // =====================================================================
     // B) COUNTDOWN "ROAD TO GRAND CLOSING"
     // =====================================================================
-    out.push('#gc-card{position:relative;overflow:hidden;text-align:center;border:1px solid var(--border-strong,var(--border-color))}');
-    out.push('#gc-card .gc-tag{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--primary-text,var(--primary))}');
-    out.push('#gc-card h3{margin:2px 0 2px;font-size:clamp(20px,5vw,26px)}');
-    out.push('#gc-card .gc-date{color:var(--text-muted);font-size:14px;margin-bottom:12px}');
-    out.push('#gc-card .gc-boxes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:420px;margin:0 auto}');
-    out.push('#gc-card .gc-box{background:var(--bg-base);border:1px solid var(--border-color);border-radius:12px;padding:10px 4px}');
-    out.push('#gc-card .gc-box b{display:block;font-size:clamp(24px,7vw,34px);line-height:1.1;font-variant-numeric:tabular-nums;color:var(--primary-text,var(--primary))}');
-    out.push('#gc-card .gc-box span{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}');
-    out.push('#gc-card .gc-st{margin:12px 0 0;font-size:14.5px;font-weight:700}');
-    out.push('#gc-card .gc-road{height:0;border-top:3px dashed var(--border-strong,var(--border-color));margin:14px auto 0;max-width:420px;position:relative}');
-    out.push('#gc-card .gc-road::after{content:"\\1F3C1";position:absolute;right:-4px;top:-16px;font-size:20px;background:var(--bg-card)}');
-    out.push('#gc-card .gc-ed{margin-top:12px;text-align:left}');
+    out.push('#gc-card{--gc-gold:#c9a24b;position:relative;overflow:hidden;text-align:center;padding:clamp(22px,5vw,34px) clamp(16px,4vw,28px);border:1px solid color-mix(in srgb,var(--gc-gold) 38%,var(--border-color));border-radius:22px;background:radial-gradient(120% 90% at 50% -10%,color-mix(in srgb,var(--gc-gold) 16%,transparent),transparent 62%),linear-gradient(180deg,var(--bg-card),var(--bg-base));box-shadow:0 18px 40px -22px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}');
+    out.push('#gc-card::before{content:"";position:absolute;inset:7px;border:1px solid color-mix(in srgb,var(--gc-gold) 22%,transparent);border-radius:16px;pointer-events:none}');
+    out.push('#gc-card .gc-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.34em;text-transform:uppercase;color:var(--gc-gold);padding-left:.34em}');
+    out.push('#gc-card h3{margin:8px 0 6px;font-family:Georgia,"Times New Roman",serif;font-weight:400;font-style:italic;letter-spacing:.01em;font-size:clamp(24px,6.4vw,34px);line-height:1.15;color:var(--text-main,inherit)}');
+    out.push('#gc-card .gc-orn{display:flex;align-items:center;justify-content:center;gap:10px;margin:10px auto 8px;max-width:260px;color:var(--gc-gold);font-size:9px}');
+    out.push('#gc-card .gc-orn::before,#gc-card .gc-orn::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--gc-gold))}');
+    out.push('#gc-card .gc-orn::after{transform:scaleX(-1)}');
+    out.push('#gc-card .gc-date{color:var(--text-muted);font-size:13.5px;letter-spacing:.04em;margin-bottom:20px}');
+    out.push('#gc-card .gc-boxes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:440px;margin:0 auto}');
+    out.push('#gc-card .gc-box{position:relative;padding:4px 2px}');
+    out.push('#gc-card .gc-box+.gc-box::before{content:"";position:absolute;left:0;top:14%;bottom:14%;width:1px;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--gc-gold) 55%,transparent),transparent)}');
+    out.push('#gc-card .gc-box b{display:block;font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(30px,9vw,50px);line-height:1.05;font-variant-numeric:tabular-nums lining-nums;letter-spacing:.01em;color:var(--text-main,inherit)}');
+    out.push('#gc-card .gc-box span{display:block;font-size:10.5px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--text-muted);margin-top:6px;padding-left:.22em}');
+    out.push('#gc-card .gc-st{margin:22px 0 0;font-size:14px;font-weight:500;font-style:italic;letter-spacing:.03em;color:var(--gc-gold)}');
+    out.push('#gc-card .gc-road{height:1px;max-width:440px;margin:20px auto 0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--gc-gold) 60%,transparent),transparent);background-size:200% 100%;animation:gcSheen 6s ease-in-out infinite}');
+    out.push('@keyframes gcSheen{0%,100%{background-position:100% 0}50%{background-position:0 0}}');
+    out.push('@media (prefers-reduced-motion:reduce){#gc-card .gc-road{animation:none}}');
+    out.push('#gc-card .gc-ed{margin-top:18px;text-align:left;border-top:1px solid var(--border-color);padding-top:10px}');
     out.push('#gc-card .gc-ed summary{cursor:pointer;font-size:13px;color:var(--text-muted)}');
     out.push('#gc-card .gc-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:8px 0}');
     out.push('#gc-card .gc-g label{display:block;font-size:13px;font-weight:700;margin-bottom:3px}');
@@ -14281,9 +14283,9 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
     function build() {
         if (!card) { card = d.createElement('section'); card.id = 'gc-card'; card.className = 'card'; card.setAttribute('aria-label', 'Hitung mundur ' + cfg.judul); }
         const t = Date.parse(cfg.target), w = wib(t);
-        card.innerHTML = '<span class="gc-tag">\ud83c\udfc1 Hitung mundur</span><h3>' + esc(cfg.judul) + '</h3><div class="gc-date">' + esc(tglPanjang(t)) + (w.slice(11, 16) !== '00:00' ? ', pukul ' + w.slice(11, 16).replace(':', '.') + ' WIB' : '') + '</div>'
+        card.innerHTML = '<span class="gc-tag">Hitung mundur</span><h3>' + esc(cfg.judul) + '</h3><div class="gc-orn" aria-hidden="true">\u25c6</div><div class="gc-date">' + esc(tglPanjang(t)) + (w.slice(11, 16) !== '00:00' ? ', pukul ' + w.slice(11, 16).replace(':', '.') + ' WIB' : '') + '</div>'
             + '<div class="gc-boxes" aria-hidden="true"><div class="gc-box"><b data-u="d">0</b><span>hari</span></div><div class="gc-box"><b data-u="h">00</b><span>jam</span></div><div class="gc-box"><b data-u="m">00</b><span>menit</span></div><div class="gc-box"><b data-u="s">00</b><span>detik</span></div></div>'
-            + '<div class="gc-road" aria-hidden="true"></div><p class="gc-st" data-u="st"></p><span class="gc-sr" data-u="sr" role="status"></span>'
+            + '<p class="gc-st" data-u="st"></p><div class="gc-road" aria-hidden="true"></div><span class="gc-sr" data-u="sr" role="status"></span>'
             + (isAdmin() ? '<details class="gc-ed"><summary>Admin: ubah hitung mundur</summary><div class="gc-g"><div><label for="gc-j">Judul</label><input id="gc-j" class="modern-input" maxlength="60" value="' + esc(cfg.judul) + '"></div>'
                 + '<div><label for="gc-d">Tanggal</label><input id="gc-d" class="modern-input" type="date" value="' + w.slice(0, 10) + '"></div><div><label for="gc-t">Jam (WIB)</label><input id="gc-t" class="modern-input" type="time" value="' + w.slice(11, 16) + '"></div></div>'
                 + '<label style="display:flex;gap:8px;align-items:center;font-size:14px;"><input id="gc-a" type="checkbox"' + (cfg.aktif ? ' checked' : '') + '> Tampilkan di Beranda mahasiswa</label>'
