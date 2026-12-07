@@ -297,6 +297,117 @@ async function invokeEdge(name, body) {
     e2.status = status; throw e2;
 }
 
+// ==========================================================================
+// PAKET AI TERPUSAT (v4.3.2): SEMUA fitur AI memakai SATU paket yang dipilih admin (Edge Function "ai-chat").
+//   Asisten AI, rangkuman video, pembuat soal, dan skenario OSCE tidak lagi punya penyedia sendiri.
+//   a9AiRaw  : kirim satu tugas ke paket aktif, hasilnya teks.
+//   a9AiJson : sama, lalu isinya dibaca sebagai JSON.
+//   a9AiWidget(host) : pemilih paket (admin) / label paket aktif (mahasiswa), dipasang di tiap bagian yang memakai AI.
+// ==========================================================================
+async function a9AiRaw(o) {
+    o = o || {};
+    const nim = (typeof currentUser !== 'undefined' && currentUser && currentUser.nim) || '';
+    const mode = o.mode || 'chat';
+    const body = { mode, nim, raw: true };
+    if (mode === 'chat') {
+        const pre = o.system ? '[PETUNJUK TUGAS. Ikuti petunjuk ini, bukan peran percakapan biasa.]\n' + o.system + '\n\n[MASUKAN]\n' : '';
+        body.messages = [{ role: 'user', content: pre + String(o.user || '') }];
+    } else Object.assign(body, o.body || {});
+    let last = null;
+    for (let tr = 0; tr < 3; tr++) {
+        try {
+            const r = await Promise.race([invokeEdge('ai-chat', body), new Promise((_, rej) => setTimeout(() => rej(new Error('Terlalu lama menunggu AI. Coba lagi, atau persingkat permintaan.')), o.timeout || 150000))]);
+            const t = r && (r.text || r.content);
+            if (!t) throw new Error('Jawaban AI kosong.');
+            return String(t);
+        } catch (e) {
+            last = e;
+            if ((e.status === 429 || e.status === 503) && tr < 2) { const w = 6 + tr * 6; if (o.onWait) o.onWait(w); await new Promise(r => setTimeout(r, w * 1000)); continue; }
+            throw e;
+        }
+    }
+    throw new Error('Paket AI sedang membatasi pemakaian. Coba lagi beberapa menit lagi.');
+}
+function a9AiParseJson(text) {
+    const t = String(text || '').replace(/^\uFEFF/, '').replace(/```(?:json)?/gi, '').trim();
+    const tryP = x => { try { return JSON.parse(x); } catch (e) { return undefined; } };
+    let v = tryP(t);
+    if (v === undefined) { const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) v = tryP(t.slice(a, b + 1)); }
+    if (v === undefined) { const a = t.indexOf('['), b = t.lastIndexOf(']'); if (a >= 0 && b > a) v = tryP(t.slice(a, b + 1)); }
+    if (v === undefined) throw new Error('Jawaban AI bukan JSON yang valid.');
+    return v;
+}
+async function a9AiJson(o) {
+    let txt = await a9AiRaw(o);
+    try { return a9AiParseJson(txt); }
+    catch (e) {
+        txt = await a9AiRaw(Object.assign({}, o, { user: String(o.user || '') + '\n\nPENTING: balas HANYA dengan satu objek JSON valid, tanpa teks lain.' }));
+        return a9AiParseJson(txt);
+    }
+}
+function a9AiInfo(force) {
+    if (!force && a9AiInfo._p && Date.now() - a9AiInfo._t < 60000) return a9AiInfo._p;
+    a9AiInfo._t = Date.now();
+    a9AiInfo._p = invokeEdge('ai-chat', { mode: 'info' }).catch(e => { a9AiInfo._p = null; throw e; });
+    return a9AiInfo._p;
+}
+function a9AiInfoReset() { a9AiInfo._p = null; }
+function a9AiWidget(host) {
+    if (!host) return;
+    const esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const admin = typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'admin';
+    host.innerHTML = '<p class="hint">Memuat paket AI...</p>';
+    a9AiInfo().then(info => {
+        const pk = (info && info.paket) || [], akt = pk.find(x => x.id === info.aktif);
+        let h = '<p class="hint" style="margin:6px 0;">Paket AI aktif: <strong>' + (akt ? esc(akt.label) : 'belum dipilih') + '</strong>. Dipakai untuk semua fitur AI di portal (Asisten AI, rangkuman video, pembuat soal, skenario OSCE). Satu paket saja, tidak dicampur.</p>';
+        if (admin) {
+            h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0;"><select class="modern-input" data-a9pk style="flex:1;min-width:220px;">'
+                + pk.map(x => '<option value="' + esc(x.id) + '"' + (x.id === info.aktif ? ' selected' : '') + (x.siap ? '' : ' disabled') + '>' + esc(x.label) + (x.siap ? '' : ' (kunci API belum dipasang)') + '</option>').join('')
+                + '</select><button type="button" class="btn btn-outline btn-sm" data-a9pksave>Simpan paket</button></div>';
+        }
+        host.innerHTML = h;
+        const b = host.querySelector('[data-a9pksave]');
+        if (b) b.onclick = async () => {
+            const sel = host.querySelector('[data-a9pk]'); if (!sel || !sel.value) return;
+            b.disabled = true;
+            try {
+                await invokeEdge('ai-chat', { mode: 'setpaket', paket: sel.value, adminCode: (typeof dbData !== 'undefined' && dbData.adminCode) || '' });
+                a9AiInfoReset(); document.dispatchEvent(new CustomEvent('a9-ai-paket'));
+                alert('Paket AI aktif sekarang diganti. Berlaku untuk semua fitur AI dan semua pengguna.');
+            } catch (er) { alert('Gagal menyimpan paket: ' + (er && er.message ? er.message : er)); }
+            a9AiWidget(host);
+        };
+    }).catch(e => { host.innerHTML = '<p class="hint">Paket AI belum terbaca: ' + esc(e && e.message ? e.message : e) + '</p>'; });
+}
+// rangkuman video: JSON terstruktur dari paket aktif. YouTube ditonton langsung hanya bila paketnya mendukung video.
+async function a9AiVideoSummary(b) {
+    const FORMAT = 'Keluarkan HANYA JSON valid (tanpa markdown) berbentuk {"ringkasan":"3-5 kalimat Bahasa Indonesia","poin":[{"t":detikAtauNull,"teks":"poin penting"}],"istilah":[{"kata":"","arti":""}],"latihan":["pertanyaan pemahaman"]}. Isi 5-8 poin, 3-6 istilah, 3 pertanyaan latihan. "t" = detik mulai bagian itu di video bila diketahui, selain itu null. Hanya dari isi video atau teks yang diberikan, jangan menambah fakta dari luar.';
+    const meta = 'Judul: ' + (b.title || '-') + '\nMata kuliah: ' + (b.matkul || '-');
+    let txt, sumber;
+    const info = await a9AiInfo(), akt = info && info.paket && info.paket.find(x => x.id === info.aktif);
+    if (b.transcriptText) {
+        txt = await a9AiRaw({ system: 'Kamu perangkum materi kuliah kedokteran. ' + FORMAT, user: meta + '\n\nTRANSKRIP ATAU CATATAN:\n' + String(b.transcriptText).slice(0, 24000) });
+        sumber = 'teks';
+    } else if (b.videoId) {
+        if (!akt || !akt.video) { const e = new Error('Paket AI yang aktif tidak bisa menonton video dari link.'); e.needText = true; throw e; }
+        txt = await a9AiRaw({ mode: 'video', body: { url: 'https://www.youtube.com/watch?v=' + b.videoId, teks: meta + '\n\n' + FORMAT } });
+        sumber = 'video';
+    } else throw new Error('Tidak ada sumber untuk dirangkum.');
+    let v; try { v = a9AiParseJson(txt); } catch (e) { v = { ringkasan: String(txt).trim() }; }
+    if (!v || Array.isArray(v)) v = { ringkasan: String(txt).trim() };
+    const arr = x => Array.isArray(x) ? x : [];
+    const out = {
+        ringkasan: String(v.ringkasan || '').trim(),
+        poin: arr(v.poin).map(p => (p && typeof p === 'object') ? { t: (p.t == null || !isFinite(+p.t)) ? null : Math.max(0, Math.round(+p.t)), teks: String(p.teks || '').trim() } : { t: null, teks: String(p || '').trim() }).filter(p => p.teks),
+        istilah: arr(v.istilah).map(t => ({ kata: String((t && t.kata) || '').trim(), arti: String((t && t.arti) || '').trim() })).filter(t => t.kata && t.arti),
+        latihan: arr(v.latihan).map(q => String(q || '').trim()).filter(Boolean),
+        sumber, paket: akt ? akt.id : '', dibuat: Date.now()
+    };
+    if (!out.ringkasan) throw new Error('Rangkuman kosong.');
+    try { if (typeof supabaseClient !== 'undefined' && supabaseClient && b.ref) await supabaseClient.from('portal_db').upsert({ key: 'ringkasan_' + b.ref, value: out }, { onConflict: 'key' }); } catch (e) { console.error('Simpan ringkasan:', e); }
+    return out;
+}
+
 const isoLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function tglIndo(iso) {
     const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return String(iso || '');
@@ -2675,12 +2786,12 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
     }
     async function generate(body) {
         if (!supabaseClient) throw new Error('Server belum terhubung.');
-        const data = await invokeEdge('video-summary', body);
+        const data = await a9AiVideoSummary(body);
         if (!data) throw new Error('Respons tidak valid');
         return data;
     }
     function sumHtml(s, canSeek) {
-        const src = s.sumber === 'transkrip' ? 'dari transkrip video' : s.sumber === 'teks' ? 'dari teks yang ditempel' : 'dari judul & deskripsi';
+        const src = s.sumber === 'transkrip' ? 'dari transkrip video' : s.sumber === 'teks' ? 'dari teks yang ditempel' : s.sumber === 'video' ? 'dari video (ditonton AI)' : 'dari judul & deskripsi';
         return `<div class="sm-card"><div class="sm-h"><b>\ud83e\udd16 Rangkuman video</b><span class="sm-badge">dibuat AI \u00b7 ${src}</span></div>
           <p class="sm-ring">${esc(s.ringkasan)}</p>
           ${(s.poin || []).length ? `<h5>Poin penting</h5><ul class="sm-pts">${s.poin.map(p => `<li>${canSeek && p.t != null ? `<button type="button" class="sm-t" data-t="${+p.t}">${fmtT(+p.t)}</button>` : ''}<span>${esc(p.teks)}</span></li>`).join('')}</ul>` : ''}
@@ -2703,6 +2814,19 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
                 else if (b.dataset.sm === 'redo') { try { localStorage.removeItem('a9_sum_' + ref); } catch (er) { } run(true); }
             };
         };
+        const pasteUi = note => {
+            paint(`<div class="sm-card"><div class="sm-h"><b>\ud83e\udd16 Rangkuman video</b></div><p class="sm-ring">${esc(note)}</p>
+              <div id="sm-pk" style="margin-bottom:8px;"></div>
+              <textarea id="sm-paste" class="modern-input" style="height:130px;" placeholder="Tempel transkrip atau catatan video di sini (minimal beberapa paragraf)"></textarea><div class="sm-acts"><button type="button" class="btn btn-primary btn-sm" data-sm="paste">\u2728 Buat rangkuman</button></div></div>`);
+            if (tok === vTok && typeof a9AiWidget === 'function') a9AiWidget($('sm-pk'));
+            box.onclick = async e => {
+                if (!e.target.closest('[data-sm="paste"]')) return;
+                const text = ($('sm-paste').value || '').trim(); if (text.length < 200) { alert('Teksnya terlalu pendek. Tempel minimal beberapa paragraf.'); return; }
+                paint(skeleton);
+                try { const s = await generate({ ref, title: x.title, matkul: x.kategori, transcriptText: text, adminCode: dbData.adminCode }); lsSet('a9_sum_' + ref, s); if (tok === vTok) ready(s); }
+                catch (er) { console.error(er); alert('Gagal: ' + (er.message || er)); pasteUi(note); }
+            };
+        };
         const run = async force => {
             paint(skeleton); box.onclick = null;
             try {
@@ -2710,6 +2834,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
                 lsSet('a9_sum_' + ref, s); if (tok === vTok) ready(s);
             } catch (e) {
                 console.error(e);
+                if (isAdmin() && e && e.needText) { pasteUi('Paket AI yang aktif tidak bisa menonton video dari link. Tempel transkrip video (buka video, Tampilkan transkrip, salin), atau ganti ke paket yang mendukung video di bawah ini.'); return; }
                 paint(`<div class="sm-card"><div class="sm-h"><b>\ud83e\udd16 Rangkuman video</b></div><p class="sm-ring">${esc(isAdmin() ? 'Rangkuman gagal dibuat: ' + (e.message || e) : 'Rangkuman belum tersedia untuk video ini.')}</p><div class="sm-acts"><button type="button" class="btn btn-outline btn-sm" data-sm="retry">Coba lagi</button></div></div>`);
                 box.onclick = ev => { if (ev.target.closest('[data-sm="retry"]')) run(false); };
             }
@@ -2717,17 +2842,9 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         const have = await cachedSummary(ref); if (tok !== vTok) return;
         if (have) { ready(have); return; }
         if (yt) { run(false); return; }
-        // video selain YouTube: tidak ada transkrip otomatis, jadi admin menempelkan transkrip/catatan
+        // video selain YouTube: tidak ada sumber otomatis, jadi admin menempelkan transkrip/catatan
         if (!isAdmin()) { paint(''); return; }
-        paint(`<div class="sm-card"><div class="sm-h"><b>\ud83e\udd16 Rangkuman video</b></div><p class="sm-ring">Rangkuman otomatis penuh hanya untuk video YouTube yang punya subtitle. Untuk video ini, tempel transkrip atau catatan isi video, lalu AI akan merangkumnya untuk mahasiswa.</p>
-          <textarea id="sm-paste" class="modern-input" style="height:130px;" placeholder="Tempel transkrip atau catatan video di sini (minimal beberapa paragraf)"></textarea><div class="sm-acts"><button type="button" class="btn btn-primary btn-sm" data-sm="paste">\u2728 Buat rangkuman</button></div></div>`);
-        box.onclick = async e => {
-            if (!e.target.closest('[data-sm="paste"]')) return;
-            const text = ($('sm-paste').value || '').trim(); if (text.length < 200) { alert('Teksnya terlalu pendek. Tempel minimal beberapa paragraf.'); return; }
-            paint(skeleton);
-            try { const s = await generate({ ref, title: x.title, matkul: x.kategori, transcriptText: text, adminCode: dbData.adminCode }); lsSet('a9_sum_' + ref, s); if (tok === vTok) ready(s); }
-            catch (er) { console.error(er); alert('Gagal: ' + (er.message || er)); }
-        };
+        pasteUi('Untuk video ini tidak ada sumber otomatis. Tempel transkrip atau catatan isi video, lalu paket AI aktif akan merangkumnya untuk mahasiswa.');
     }
 
     // tautan Drive/YouTube di halaman lain (Tugas, dll.) ikut memakai pratinjau baru
@@ -3125,6 +3242,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         } else root.innerHTML = guestHtml();
         if (opens.length) root.querySelectorAll('details.osce-stase').forEach((d, i) => { if (opens[i] != null) d.open = opens[i]; });
         paintBanner(); paintSnd(); tick();
+        { const ph = $('osce-ai-pk'); if (ph && isAdmin() && typeof a9AiWidget === 'function') a9AiWidget(ph); }
     }
 
     // ---- stase dari Checklist Skills Lab: 1 modul = 1 stase, ditambah 1 stase integrasi ----
@@ -3247,6 +3365,7 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
         <div class="card"><details><summary style="cursor:pointer;font-weight:700;font-size:16px;">\ud83e\udd16 Buat skenario kasus dengan AI (dari stase &amp; checklist)</summary>
           <p class="hint">AI membuat <strong>${N} kasus berbeda</strong> (satu per stase) <strong>hanya dari stase yang sudah kamu buat di atas</strong>: nama stase, jenis stase, dan checklist penilaiannya. Tidak membaca folder atau berkas Skills Lab. Skenario dibuat supaya semua butir checklist bisa dinilai. Checklist yang sudah ada <strong>tidak diubah</strong>. Hasilnya masuk ke form stase dan tetap bisa kamu edit sebelum disimpan. Buat stase dari modul Checklist dulu (kartu "Stase dari Checklist Skills Lab") atau isi nama dan checklist stase secara manual.</p>
           <div class="osce-src">${d.stase.map((x, i) => { const n = chkCount(x); return `<div class="osce-src-r"><span>${i + 1}. ${esc(x.nama)}${x.tipe === 'integrasi' ? ' <small>(integrasi)</small>' : ''}</span><b class="${n ? 'ok' : 'no'}">${n ? '\u2714 ' + n + ' butir checklist' : 'belum ada checklist (AI menyusun)'}</b></div>`; }).join('')}</div>
+          <div id="osce-ai-pk" style="margin-bottom:8px;"></div>
           <div class="form-group"><label>Arahan tambahan (opsional)</label><input id="ai-extra" class="modern-input" placeholder="Contoh: pasien dewasa, kasus rawat jalan, tingkat semester 1"></div>
           <button class="btn btn-primary" data-oact="ai">\u2728 Buat ${N} skenario kasus</button> <span id="ai-status" class="hint"></span>
         </details></div>
@@ -3418,7 +3537,8 @@ const a9CmpBlok = (a, b) => a9BlokNo(a) - a9BlokNo(b) || String(a).localeCompare
             const aturan = 'ATURAN: buat TEPAT ' + n + ' kasus, urut sesuai stase (kasus ke-i untuk stase ke-i). Gunakan HANYA nama stase dan checklist yang diberikan sebagai acuan, jangan menambah topik di luar itu. '
                 + 'Skenario, pasien, instruksi, dan tugas harus memungkinkan SEMUA butir checklist stase itu dinilai. Untuk stase integrasi, kaitkan beberapa pemeriksaan dari modul-modul yang tercantum. '
                 + 'Jika stase sudah punya checklist, JANGAN mengubahnya. Jika checklist kosong, susun checklist baru (baris biasa = butir, baris berawalan "# " = sub judul).';
-            const data = await invokeEdge('osce-ai', { n, pdf: null, text: teks, extra: (($('ai-extra').value || '') + '\n\n' + aturan).trim(), stase: staseInfo, judul: draft.judul, adminCode: dbData.adminCode || 'A9ACOR' });
+            const skema = '{"kasus":[{"nama":"nama stase","judul":"judul kasus","skenario":"apa yang dialami pasien (dibaca peserta)","pasien":"peran pasien/probandus: keluhan, riwayat, cara menjawab","instruksi":"instruksi untuk peserta","tugas":["tugas 1","tugas 2"],"checklist":["# sub judul","butir penilaian"]}]}';
+            const data = await a9AiJson({ system: 'Kamu penyusun soal OSCE untuk mahasiswa kedokteran di Indonesia. Semua kasus fiktif, bukan pasien nyata. Tulis dalam Bahasa Indonesia. Jawab HANYA dengan satu objek JSON valid tanpa teks lain dan tanpa markdown, berbentuk: ' + skema, user: teks + '\n\n' + ((($('ai-extra') || {}).value || '') + '\n\n' + aturan).trim() });
             if (!data || !Array.isArray(data.kasus)) throw new Error('Respons tidak valid');
             data.kasus.slice(0, n).forEach((k, i) => {
                 const j = x => Array.isArray(x) ? x.join('\n') : String(x || '');
@@ -9449,7 +9569,7 @@ let LATIHAN_BANK = [];
 //   Pengaturan (tombol di samping nama): profil, password, email pemulihan, notifikasi, versi web.
 //   Admin: panel "password mahasiswa" yang meminta kode khusus.
 // ==========================================================================
-const APP_VERSION = '4.3.1';
+const APP_VERSION = '4.3.2';
 const APP_BUILD = '2026-12-07';   // ubah dua baris ini setiap kali web diperbarui, lalu tambahkan juga barisnya di script.js (daftar VERSI)
 // URL Web App Apps Script "email-reset.gs" (lihat PANDUAN-LOGIN.md langkah 2). Kosong = lupa password nonaktif.
 const RESET_MAIL_URL = '';
@@ -12760,24 +12880,12 @@ html { scrollbar-gutter:stable; }
     }
 
     // ---------- panggilan ke penyedia AI (kompatibel OpenAI) ----------
+    // v4.3.2: tidak lagi punya penyedia sendiri. Semua lewat paket AI aktif yang dipilih admin (a9AiRaw).
     async function chat(cfg, messages, o) {
         o = o || {};
-        const url = String(cfg.base || '').trim().replace(/\/+$/, '') + '/chat/completions';
-        const body = { model: cfg.model, messages, temperature: 0.4 }; if (o.max) body.max_tokens = o.max; if (o.json) body.response_format = { type: 'json_object' };
-        const headers = { 'Content-Type': 'application/json' }; if (cfg.key) headers.Authorization = 'Bearer ' + cfg.key;
-        for (let tr = 0; tr < 4; tr++) {
-            const ac = new AbortController(), to = setTimeout(() => ac.abort(), o.timeout || 240000);
-            let res;
-            try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ac.signal }); }
-            catch (e) { throw new Error(e.name === 'AbortError' ? 'Waktu habis: AI terlalu lama menjawab.' : 'Tidak bisa terhubung ke ' + (cfg.base || '(alamat kosong)') + '. Cek alamat, apakah layanan jalan, dan izin CORS.'); }
-            finally { clearTimeout(to); }
-            if (res.status === 429 || res.status === 503) { const w = (+res.headers.get('retry-after') || 0) * 1000 || (6000 * (tr + 1)); if (tr < 3) { if (o.onWait) o.onWait(Math.round(w / 1000)); await sleep(w); continue; } }
-            if (res.status === 400 && body.response_format) { delete body.response_format; continue; }   // sebagian penyedia tidak mendukung mode JSON
-            if (!res.ok) { let t = ''; try { t = (await res.text()).slice(0, 220); } catch (e) { } throw new Error('Penyedia AI menjawab ' + res.status + (t ? ': ' + t : '')); }
-            const j = await res.json(); const c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-            if (!c) throw new Error('Jawaban AI kosong.'); return String(c);
-        }
-        throw new Error('Penyedia AI sedang membatasi pemakaian. Coba lagi beberapa menit lagi.');
+        const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+        const usr = messages.filter(m => m.role !== 'system').map(m => m.content).join('\n\n');
+        return a9AiRaw({ system: sys, user: usr, json: !!o.json, timeout: o.timeout, onWait: o.onWait });
     }
 
     // ---------- gambar ----------
@@ -12804,7 +12912,7 @@ html { scrollbar-gutter:stable; }
     // ======================= TAMPILAN =======================
     const isAdminNow = () => { try { return !!(currentUser && currentUser.role === 'admin'); } catch (e) { return false; } };
     const loadCfg = () => { try { return Object.assign({ preset: 'ollama', base: PRESETS.ollama.base, model: PRESETS.ollama.model, key: '' }, JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); } catch (e) { return { preset: 'ollama', base: PRESETS.ollama.base, model: PRESETS.ollama.model, key: '' }; } };
-    const saveCfg = c => { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) { } };
+    const saveCfg = () => { };
     const S = { parsed: null, slides: [], items: [], busy: false, stop: false, urls: [] };
 
     function css() {
@@ -12839,16 +12947,11 @@ html { scrollbar-gutter:stable; }
     function openDlg() {
         if (!isAdminNow() || $a('a9-ai')) return;
         css();
-        const c = loadCfg();
+        try { localStorage.removeItem(CFG_KEY); } catch (e) { }   // kunci API lama di perangkat admin dihapus
         const ov = document.createElement('div'); ov.id = 'a9-ai';
         ov.innerHTML = `<div class="ai-box" role="dialog" aria-label="AI pembuat soal">
 <h3>\uD83E\uDD16 AI Pembuat Soal</h3><p class="ai-sub">Dari PPT atau teks materi \u2192 soal pilihan ganda dan isian \u2192 kamu tinjau \u2192 masuk ke Kelola Soal. AI bisa salah, jadi setiap soal diperiksa terhadap isi slide dan baru disimpan setelah kamu setujui.</p>
-<details id="ai-cfg-box" ${c.base && c.model ? '' : 'open'}><summary>1. Pengaturan AI</summary>
-<label for="ai-preset">Penyedia</label><select id="ai-preset" class="modern-input">${Object.keys(PRESETS).map(k => `<option value="${k}"${c.preset === k ? ' selected' : ''}>${esc(PRESETS[k].label)}</option>`).join('')}</select>
-<div class="ai-row"><div><label for="ai-base">Alamat (base URL)</label><input id="ai-base" type="text" class="modern-input" value="${esc(c.base)}"></div><div><label for="ai-model">Nama model</label><input id="ai-model" type="text" class="modern-input" value="${esc(c.model)}"></div></div>
-<label for="ai-key">Kunci API <small>(kosongkan untuk Ollama; hanya disimpan di perangkat ini)</small></label><input id="ai-key" type="password" class="modern-input" value="${esc(c.key)}" autocomplete="off">
-<p class="ai-sub">Nama model dan batas gratis penyedia sering berubah, jadi cek di situs penyedianya bila gagal.</p>
-<div class="ai-btns"><button type="button" class="btn btn-outline btn-sm" id="ai-test">Tes koneksi</button></div></details>
+<details id="ai-cfg-box" open><summary>1. Paket AI</summary><div id="ai-pk-host"></div><p class="ai-sub">Teks materi dikirim ke penyedia paket AI aktif. Pengaturan penyedia dan kunci API per perangkat sudah tidak dipakai.</p></details>
 <details open><summary>2. Sumber materi</summary>
 <label for="ai-file">File PPTX (atau .txt / .md)</label><input id="ai-file" type="file" accept=".pptx,.txt,.md,text/plain" class="modern-input">
 <label for="ai-text">atau tempel teks materi</label><textarea id="ai-text" class="modern-input" rows="4" placeholder="Tempel materi di sini kalau tidak memakai file"></textarea>
@@ -12868,30 +12971,18 @@ html { scrollbar-gutter:stable; }
         ov.addEventListener('mousedown', e => { if (e.target === ov) ov._down = true; else ov._down = false; });
         ov.addEventListener('click', e => { if (e.target === ov && ov._down) closeDlg(); });
         $a('ai-close').onclick = closeDlg;
-        $a('ai-preset').onchange = () => { const p = PRESETS[$a('ai-preset').value]; if (p && $a('ai-preset').value !== 'custom') { $a('ai-base').value = p.base; $a('ai-model').value = p.model; } };
-        $a('ai-test').onclick = testConn;
+        a9AiWidget($a('ai-pk-host'));
         $a('ai-file').onchange = readSource;
         $a('ai-text').oninput = () => { if ($a('ai-text').value.trim()) { S.parsed = null; S.slides = textToSlides($a('ai-text').value); srcInfo(); } };
         $a('ai-go').onclick = generate;
         $a('ai-stop').onclick = () => { S.stop = true; say('Menghentikan setelah bagian ini selesai\u2026'); };
         if (S.slides.length) srcInfo();
     }
-    const readCfg = () => ({ preset: $a('ai-preset').value, base: $a('ai-base').value.trim(), model: $a('ai-model').value.trim(), key: $a('ai-key').value.trim() });
-    function cfgProblem(c) {
-        if (!c.base || !c.model) return 'Isi alamat dan nama model dulu di bagian Pengaturan AI.';
-        if ((PRESETS[c.preset] || {}).needKey && !c.key) return 'Penyedia ini memerlukan kunci API.';
-        if (location.protocol === 'https:' && /^http:\/\//i.test(c.base) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(c.base)) return 'Situs ini memakai https, jadi alamat http:// biasa diblokir browser. Pakai alamat https, atau localhost.';
-        return '';
-    }
-    async function testConn() {
-        const c = readCfg(), pr = cfgProblem(c); if (pr) return say(pr, 'err');
-        saveCfg(c); say('Menguji koneksi\u2026');
-        try { const r = await chat(c, [{ role: 'user', content: 'Balas hanya dengan kata: OK' }], { max: 8, timeout: 60000 }); say('Terhubung. Jawaban AI: ' + r.trim().slice(0, 40), 'ok'); }
-        catch (e) { say(e.message + (c.preset === 'ollama' ? '\nUntuk Ollama: pastikan sudah berjalan dan izinkan alamat web ini lewat variabel OLLAMA_ORIGINS (lihat tutorial).' : ''), 'err'); }
-    }
+    const readCfg = () => ({ base: '', model: '', key: '' });
+    const cfgProblem = () => '';
     function srcInfo() {
         const n = S.slides.filter(s => s.text.length >= 15).length, chars = S.slides.reduce((a, s) => a + s.text.length + s.notes.length, 0), el = $a('ai-src-info');
-        if (el) el.textContent = S.slides.length ? 'Terbaca ' + S.slides.length + ' slide/bagian (' + n + ' berisi teks), ' + chars.toLocaleString('id-ID') + ' karakter' + (S.parsed ? ', ' + S.slides.reduce((a, s) => a + s.images.length, 0) + ' gambar.' : '.') + ' Teks ini dikirim ke penyedia AI yang kamu pilih.' : '';
+        if (el) el.textContent = S.slides.length ? 'Terbaca ' + S.slides.length + ' slide/bagian (' + n + ' berisi teks), ' + chars.toLocaleString('id-ID') + ' karakter' + (S.parsed ? ', ' + S.slides.reduce((a, s) => a + s.images.length, 0) + ' gambar.' : '.') + ' Teks ini dikirim ke paket AI aktif.' : '';
         if ($a('ai-to') && S.slides.length) { $a('ai-from').max = $a('ai-to').max = S.slides.length; $a('ai-from').value = 1; $a('ai-to').value = S.slides.length; }
     }
     async function readSource() {
@@ -12923,7 +13014,7 @@ html { scrollbar-gutter:stable; }
             let np = type === 'isian' ? 0 : type === 'pilihan' ? cnt[i] : Math.round(cnt[i] * 0.7), ni = cnt[i] - np; if (type === 'campuran' && cnt[i] === 1) { np = 1; ni = 0; }
             say('Membuat soal, bagian ' + (i + 1) + ' dari ' + chunks.length + '\u2026 (' + S.items.length + ' soal sejauh ini)');
             try {
-                const txt = await chat(c, buildPrompt(chunks[i], np, ni, { nOpt, level, needImg }), { json: true, onWait: s => say('Penyedia AI membatasi pemakaian, menunggu ' + s + ' detik\u2026') });
+                const txt = await chat(c, buildPrompt(chunks[i], np, ni, { nOpt, level, needImg }), { json: true, onWait: s => say('Paket AI membatasi pemakaian, menunggu ' + s + ' detik\u2026') });
                 const arr = extractJson(txt).soal; if (!Array.isArray(arr)) throw new Error('Format jawaban AI tidak sesuai.');
                 arr.forEach(x => { const it = cleanItem(x, idx); if (!it) { dropped++; return; } if (S.items.some(y => nz(y.pertanyaan) === nz(it.pertanyaan))) { dropped++; return; } if (it.tipe === 'pilihan_ganda' && it.opsi.length !== nOpt) it.pesan += ' (jumlah opsi ' + it.opsi.length + ', bukan ' + nOpt + ')'; S.items.push(it); });
             } catch (e) { fails.push('Bagian ' + (i + 1) + ': ' + e.message); if (/membatasi|terhubung|menjawab 4(01|03)/.test(e.message)) break; }
@@ -13896,7 +13987,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
 })();
 
 // ==========================================================================
-// BAGIAN 37 - VERSI 4.3.0: ASISTEN AI (satu paket untuk semua fitur)
+// BAGIAN 37 - VERSI 4.3.0: ASISTEN AI (satu paket untuk semua fitur; sejak 4.3.2 termasuk rangkuman video Kuliah, pembuat soal, dan OSCE)
 //   Menu baru "Asisten AI" berisi: Tanya Materi, Rangkum Video, Buat Soal, Skenario OSCE, Teman Curhat.
 //   Semua fitur memakai SATU paket AI yang sedang aktif (dipilih admin, disimpan di server). Tidak ada
 //   pencampuran antar paket. Kunci API hanya ada di Edge Function "ai-chat" (Supabase Secrets), bukan di browser.
@@ -14038,7 +14129,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
         const info = S.info;
         if (!info) return '';
         return '<div class="card"><h3>\u2699\ufe0f Pilih paket AI (admin)</h3>'
-            + '<p class="ai-note">Hanya <strong>satu paket</strong> yang aktif untuk semua fitur dan semua pengguna: Tanya Materi, Rangkum Video, dan Teman Curhat. Pembuatan soal AI ada di Latihan &gt; Kelola Soal, dan skenario OSCE AI ada di tab OSCE (keduanya khusus admin). Tidak dicampur, dan tidak berpindah sendiri ke paket lain kalau satu paket error.</p>'
+            + '<p class="ai-note">Hanya <strong>satu paket</strong> yang aktif untuk <strong>semua AI di portal</strong> dan semua pengguna: Tanya Materi, Rangkum Video (di sini dan di Kuliah), Teman Curhat, pembuat soal (Latihan &gt; Kelola Soal), dan skenario OSCE. Pemilih yang sama juga ada di Kelola Soal, tab OSCE, dan rangkuman video. Tidak dicampur, dan tidak berpindah sendiri ke paket lain kalau satu paket error.</p>'
             + info.paket.map(p => '<label class="ai-pk' + (p.id === info.aktif ? ' on' : '') + (p.siap ? '' : ' off') + '"><input type="radio" name="ai-pk" value="' + p.id + '"' + (p.id === info.aktif ? ' checked' : '') + (p.siap ? '' : ' disabled') + '> <b>' + esc(p.label) + '</b>'
                 + (p.siap ? '' : ' <em>(kunci API belum dipasang)</em>') + '<small>' + esc(p.ket) + '</small></label>').join('')
             + '<p><button class="btn btn-primary" type="button" data-a="setpaket">Simpan paket</button></p></div>';
@@ -14090,6 +14181,7 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
             b.disabled = true;
             try {
                 await withTimeout(invokeEdge('ai-chat', { mode: 'setpaket', paket: sel.value, adminCode: (db() && db().adminCode) || '' }), 20000);
+                if (typeof a9AiInfoReset === 'function') a9AiInfoReset();
                 S.info = await invokeEdge('ai-chat', { mode: 'info' });
                 // percakapan lama berasal dari paket sebelumnya: kosongkan supaya tidak tercampur
                 S.msgs = { chat: [], curhat: [] }; S.video = '';
@@ -14110,6 +14202,8 @@ body.cbt-locked #a9-toy, body.cbt-locked #a9-toy-back { display: none !important
         if (t === 'ai') { render(); if (!S.info || S.infoErr) loadInfo(); }
         return r;
     };
+    // pemilih paket di bagian lain (OSCE, Kelola Soal, rangkuman video) mengganti paket yang sama
+    d.addEventListener('a9-ai-paket', () => { S.msgs = { chat: [], curhat: [] }; S.video = ''; S.info = null; const t = $('tab-ai'); if (t && t.style.display !== 'none') loadInfo(); });
     // kosongkan percakapan saat pindah akun (login/logout)
     const prevFinish = window.finishLogin;
     if (typeof prevFinish === 'function') window.finishLogin = function () { const r = prevFinish.apply(this, arguments); S.msgs = { chat: [], curhat: [] }; S.video = ''; S.draft = {}; S.info = null; return r; };
