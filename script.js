@@ -23,6 +23,7 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '4.5.0', tgl: '2026-12-16', file: 'versi/script-4_5_0.js', catatan: 'Ulang tahun & hari raya, sapaan diperkecil.' },
         { v: '4.4.0', tgl: '2026-12-16', file: 'versi/script-4_4_0.js', catatan: 'Pembaharuan.' },
         { v: '4.3.0', tgl: '2026-12-06', file: 'versi/script-4_3_0.js', catatan: 'Pembaharuan AI Agent.' },
         { v: '4.2.0', tgl: '2026-12-02', file: 'versi/script-4_2_0.js', catatan: 'Pembaharuan Fitur.' },
