@@ -1,0 +1,26 @@
+name: Perbarui daftar versi
+on:
+  push:
+    paths: ['versi/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: perbarui-versi
+jobs:
+  perbarui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node perbarui-versi.js
+      - name: Simpan script.js
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet script.js && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Perbarui daftar versi" script.js
+          git push
+          # minta GitHub Pages membangun ulang (diabaikan kalau tidak pakai Pages)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
