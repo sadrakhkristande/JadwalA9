@@ -23,14 +23,23 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '4.4.0', tgl: '2026-12-16', file: 'versi/script-4_4_0.js', catatan: 'Pembaharuan.' },
         { v: '4.3.0', tgl: '2026-12-06', file: 'versi/script-4_3_0.js', catatan: 'Pembaharuan AI Agent.' },
         { v: '4.2.0', tgl: '2026-12-02', file: 'versi/script-4_2_0.js', catatan: 'Pembaharuan Fitur.' },
         { v: '4.1.0', tgl: '2026-12-02', file: 'versi/script-4_1_0.js', catatan: 'Pembaharuan Tema.' },
         { v: '3.5.0', tgl: '2026-12-01', file: 'versi/script-3.5.0.js', catatan: 'Pembaharuan Tema.' },
+        { v: '3.3.0', tgl: '2026-12-16', file: 'versi/script-3.3.0.js', catatan: 'Pembaharuan.' },
         { v: '3.2.0', tgl: '2026-12-01', file: 'versi/script-3_2_0.js', catatan: 'Pembaharuan Tema.' },
         { v: '3.1.0', tgl: '2026-11-29', file: 'versi/script-3.1.0.js', catatan: 'Tampilan baru Atlas: palet negatoskop, huruf baru, bentuk rata tanpa gradasi dan gerak otomatis.' },
         { v: '3.0.0', tgl: '2026-11-28', file: 'versi/script-3.0.0.js', catatan: 'Perbaikan loading lama dan gagal login: batas waktu server, ulang otomatis, tes koneksi, catatan error.' },
-        { v: '2.9.0', tgl: '2026-11-27', file: 'versi/script-2.9.0.js', catatan: 'Skills Lab dikelompokkan per modul (bisa dilipat).' }
+        { v: '2.9.0', tgl: '2026-11-27', file: 'versi/script-2.9.0.js', catatan: 'Skills Lab dikelompokkan per modul (bisa dilipat).' },
+        { v: '2.7.3', tgl: '2026-12-16', file: 'versi/script-2_7_3.js', catatan: 'Pembaharuan.' },
+        { v: '2.7.2', tgl: '2026-12-16', file: 'versi/script-2_7_2.js', catatan: 'Pembaharuan.' },
+        { v: '2.7.1', tgl: '2026-12-16', file: 'versi/script-2_7_1.js', catatan: 'Pembaharuan.' },
+        { v: '2.7.0', tgl: '2026-12-16', file: 'versi/script-2.7.0.js', catatan: 'Pembaharuan.' },
+        { v: '2.6.0', tgl: '2026-12-16', file: 'versi/script-2.6.0.js', catatan: 'Pembaharuan.' },
+        { v: '2.4.0', tgl: '2026-12-16', file: 'versi/script-2.4.0.js', catatan: 'Pembaharuan.' },
+        { v: '2.3.0', tgl: '2026-12-16', file: 'versi/script-2.3.0.js', catatan: 'Pembaharuan.' }
     ];
     // Batas jumlah versi: yang paling bawah otomatis keluar dari daftar (tidak bisa dipilih lagi).
     // File-nya di folder versi/ tidak terhapus sendiri (hosting statis); lihat A9Versi.bisaDihapus lalu hapus manual.
