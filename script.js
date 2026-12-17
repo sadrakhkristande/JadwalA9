@@ -23,6 +23,7 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '6.0.0', tgl: '2026-12-17', file: 'versi/script-6_0_0.js', catatan: 'Tampilan modern, retro dan menu samping dibuang.' },
         { v: '5.3.1', tgl: '2026-12-17', file: 'versi/script-5_3_1.js', catatan: 'Perbaikan halaman login menimpa dashboard.' },
         { v: '5.1.0', tgl: '2026-12-17', file: 'versi/script-5_1_0.js', catatan: 'Gaya retro.' },
         { v: '4.9.0', tgl: '2026-12-16', file: 'versi/script-4_9_0.js', catatan: 'Tema ulang tahun dan setelan lanjutan admin.' },
