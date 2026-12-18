@@ -27,11 +27,7 @@
         { v: '5.3.1', tgl: '2026-12-17', file: 'versi/script-5_3_1.js', catatan: 'Perbaikan halaman login menimpa dashboard.' },
         { v: '5.1.0', tgl: '2026-12-17', file: 'versi/script-5_1_0.js', catatan: 'Gaya retro.' },
         { v: '4.9.0', tgl: '2026-12-16', file: 'versi/script-4_9_0.js', catatan: 'Tema ulang tahun dan setelan lanjutan admin.' },
-        { v: '4.8.0', tgl: '2026-12-16', file: 'versi/script-4_8_0.js', catatan: 'Hapus versi lama cukup dengan password.' },
-        { v: '4.7.0', tgl: '2026-12-16', file: 'versi/script-4_7_0.js', catatan: 'Admin bisa membuang file versi lama.' },
-        { v: '4.5.0', tgl: '2026-12-16', file: 'versi/script-4_5_0.js', catatan: 'Ulang tahun & hari raya, sapaan diperkecil.' },
-        { v: '4.4.0', tgl: '2026-12-16', file: 'versi/script-4_4_0.js', catatan: 'Pembaharuan.' },
-        { v: '4.3.0', tgl: '2026-12-06', file: 'versi/script-4_3_0.js', catatan: 'Pembaharuan AI Agent.' }
+        { v: '4.8.0', tgl: '2026-12-16', file: 'versi/script-4_8_0.js', catatan: 'Hapus versi lama cukup dengan password.' }
     ];
     // Batas jumlah versi: yang paling bawah otomatis keluar dari daftar (tidak bisa dipilih lagi).
     // File-nya di folder versi/ tidak terhapus sendiri (hosting statis); lihat A9Versi.bisaDihapus lalu hapus manual.
