@@ -2,72 +2,110 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f5f1">
     <script src="protect.js"></script>
     <title>Portal Akademik A9</title>
+    <link rel="icon" type="image/svg+xml" href="logo-a9.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body class="theme-light">
 
-    <div id="maintenance-banner" class="banner banner-danger" style="display: none;">⚠️ PORTAL SEDANG DALAM PEMELIHARAAN (MAINTENANCE) ⚠️</div>
+    <!-- Logo A9 (dipakai ulang lewat <use>) -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+        <defs>
+            <linearGradient id="a9bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#14806a"/><stop offset="1" stop-color="#062f27"/>
+            </linearGradient>
+            <linearGradient id="a9gold" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#f3dca6"/><stop offset="1" stop-color="#c9983f"/>
+            </linearGradient>
+            <symbol id="a9-logo" viewBox="0 0 64 64">
+                <rect width="64" height="64" rx="18" fill="url(#a9bg)"/>
+                <rect x="3.5" y="3.5" width="57" height="57" rx="14.5" fill="none" stroke="url(#a9gold)" stroke-opacity=".55"/>
+                <g transform="translate(-1.5 0)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M13.5 47 25 16.5 36.5 47" stroke="#f6f1e6" stroke-width="3.4"/>
+                    <path d="M17.6 38h3.9l2.1-5.6 2.6 8.4 2.2-2.8h4" stroke="url(#a9gold)" stroke-width="2.1"/>
+                    <circle cx="47.6" cy="26.2" r="7.1" stroke="#f6f1e6" stroke-width="3.4"/>
+                    <path d="M54.7 26.2c0 11.2-4.5 18.6-13.4 20.8" stroke="#f6f1e6" stroke-width="3.4"/>
+                </g>
+            </symbol>
+        </defs>
+    </svg>
+
+    <div id="maintenance-banner" class="banner banner-danger" style="display: none;">⚠️ Portal sedang dalam pemeliharaan</div>
     <div id="global-announcement-banner" class="banner banner-info" style="display: none;"><span id="global-announcement-text"></span></div>
 
-    <!-- HALAMAN LOGIN -->
+    <!-- ===================== LOGIN ===================== -->
     <div id="login-page">
-        <div class="login-bg-shapes"></div>
-        <div class="card glass-card login-card">
-            <div class="login-header">
-                <div class="login-icon">🎓</div>
-                <h2>Portal A9</h2>
-                <p>Silakan masuk ke akun Anda</p>
+        <aside class="login-aside">
+            <div class="aside-mark">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#a9-logo"/></svg>
+                <span>Portal Akademik</span>
             </div>
-            
-            <div class="form-group">
-                <label>Pilih Peran (Role)</label>
-                <select id="login-role" class="modern-input" onchange="toggleLoginFields()">
-                    <option value="guest">Mahasiswa</option>
-                    <option value="admin">Administrator</option>
-                </select>
+            <div class="aside-copy">
+                <h1>Belajar lebih <em>tenang</em>,<br>semua dalam satu tempat.</h1>
+                <p>Jadwal, tugas, materi, latihan soal, CBT, dan OSCE kelas A9, dirapikan supaya kamu bisa fokus ke yang penting.</p>
             </div>
+            <small>Kelas A9 · Angkatan 2026</small>
+        </aside>
 
-            <div id="guest-fields" class="form-group">
-                <label>Nomor Identitas (NIM)</label>
-                <input type="text" id="login-nim-input" class="modern-input" placeholder="Masukkan NIM Anda">
-            </div>
+        <main class="login-main">
+            <div class="login-card">
+                <div class="login-header">
+                    <div class="login-icon"><svg viewBox="0 0 64 64" role="img" aria-label="Logo A9"><use href="#a9-logo"/></svg></div>
+                    <h2>Selamat datang</h2>
+                    <p>Masuk untuk membuka portal akademik.</p>
+                </div>
 
-            <div id="admin-fields" class="form-group" style="display: none;">
-                <label>Kode Rahasia Admin</label>
-                <input type="password" id="login-admin-code" class="modern-input" placeholder="••••••••">
-            </div>
+                <div class="form-group">
+                    <label for="login-role">Peran</label>
+                    <select id="login-role" class="modern-input" onchange="toggleLoginFields()">
+                        <option value="guest">Mahasiswa</option>
+                        <option value="admin">Administrator</option>
+                    </select>
+                </div>
 
-            <button class="btn btn-primary btn-block btn-lg" onclick="handleLogin()">Masuk Portal</button>
-        </div>
+                <div id="guest-fields" class="form-group">
+                    <label for="login-nim-input">Nomor Induk Mahasiswa (NIM)</label>
+                    <input type="text" id="login-nim-input" class="modern-input" placeholder="Masukkan NIM">
+                </div>
+
+                <div id="admin-fields" class="form-group" style="display: none;">
+                    <label for="login-admin-code">Kode admin</label>
+                    <input type="password" id="login-admin-code" class="modern-input" placeholder="••••••••">
+                </div>
+
+                <button class="btn btn-primary btn-block btn-lg" onclick="handleLogin()">Masuk</button>
+            </div>
+        </main>
     </div>
 
-    <!-- APLIKASI UTAMA -->
+    <!-- ===================== APLIKASI ===================== -->
     <div id="main-app" style="display: none;">
         <header class="modern-header">
             <div class="header-brand">
-                <div class="brand-logo">A9</div>
-                <div>
+                <div class="brand-logo"><svg viewBox="0 0 64 64" role="img" aria-label="Logo A9"><use href="#a9-logo"/></svg></div>
+                <div class="brand-text">
                     <h2>Portal Akademik</h2>
                     <small id="user-info">Memuat...</small>
                 </div>
             </div>
-            
             <div class="header-actions">
                 <span id="wib-clock" class="clock-badge"></span>
-                <button class="btn-icon" onclick="toggleThemeSwitch()" title="Ganti Tema">🌓</button>
+                <button class="btn-icon" onclick="openQuickNav()" title="Cari menu (Ctrl+K)" aria-label="Cari menu">🔍</button>
+                <button class="btn-icon" onclick="toggleThemeSwitch()" title="Ganti tema terang/gelap" aria-label="Ganti tema">🌓</button>
                 <button class="btn btn-outline btn-sm admin-only" style="display: none;" onclick="openAdminSettingsModal()">⚙️ Setelan</button>
                 <button class="btn btn-danger btn-sm" onclick="handleLogout()">Keluar</button>
             </div>
         </header>
 
-        <nav class="modern-nav">
+        <!-- Menu lama: disembunyikan, dipakai script sebagai acuan; menu aktif dibuat otomatis oleh script.js -->
+        <nav class="modern-nav" style="display: none;" aria-hidden="true">
             <button class="nav-pill active" onclick="switchTab('home', this)">🏠 Beranda</button>
             <button class="nav-pill" onclick="switchTab('jadwal', this)">📅 Jadwal</button>
             <button class="nav-pill" onclick="switchTab('tugas', this)">📋 Tugas</button>
@@ -80,23 +118,24 @@
         </nav>
 
         <main class="main-content">
-            <!-- TAB BERANDA -->
+
+            <!-- BERANDA -->
             <div id="tab-home" class="tab-content active-tab">
                 <div class="grid-2-1">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">📢 Pengumuman Akademik</h3></div>
+                        <div class="card-header"><h3 class="card-title">Pengumuman Akademik</h3></div>
                         <div id="form-pengumuman" class="admin-form-box" style="display: none;">
-                            <input type="text" id="p-judul" class="modern-input" placeholder="Judul Pengumuman">
+                            <input type="text" id="p-judul" class="modern-input" placeholder="Judul pengumuman">
                             <textarea id="p-isi" class="modern-input" placeholder="Isi pengumuman..."></textarea>
                             <input type="date" id="p-deadline" class="modern-input">
                             <button class="btn btn-primary" onclick="addPengumuman()">Simpan</button>
                         </div>
                         <div id="pengumuman-list">Memuat pengumuman...</div>
                     </div>
-                    
+
                     <div class="sidebar-stack">
                         <div class="card">
-                            <div class="card-header"><h3 class="card-title">⏰ Reminder</h3></div>
+                            <div class="card-header"><h3 class="card-title">Pengingat</h3></div>
                             <div id="form-reminder" class="admin-form-box" style="display: none;">
                                 <input type="text" id="rem-text" class="modern-input" placeholder="Catatan...">
                                 <button class="btn btn-primary btn-block" onclick="addReminder()">Tambah</button>
@@ -104,7 +143,7 @@
                             <ul id="reminder-list" class="clean-list"></ul>
                         </div>
                         <div class="card">
-                            <div class="card-header"><h3 class="card-title">📌 Info Update</h3></div>
+                            <div class="card-header"><h3 class="card-title">Info Terbaru</h3></div>
                             <div id="form-jadwal-update" class="admin-form-box" style="display: none;">
                                 <input type="text" id="up-title" class="modern-input" placeholder="Info update...">
                                 <button class="btn btn-primary btn-block" onclick="addJadwalUpdateWithFile()">Tambah</button>
@@ -115,11 +154,11 @@
                 </div>
             </div>
 
-            <!-- TAB JADWAL -->
+            <!-- JADWAL -->
             <div id="tab-jadwal" class="tab-content" style="display: none;">
                 <div class="card">
                     <div class="card-header flex-between">
-                        <h3 class="card-title">📅 Jadwal Kuliah (Hari Ini & Besok)</h3>
+                        <h3 class="card-title">Jadwal Kuliah</h3>
                         <button class="btn btn-primary btn-sm admin-only" style="display: none;" onclick="openJadwalModal(-1)">+ Tambah</button>
                     </div>
                     <div class="table-responsive">
@@ -131,16 +170,16 @@
                 </div>
             </div>
 
-            <!-- TAB TUGAS -->
+            <!-- TUGAS -->
             <div id="tab-tugas" class="tab-content" style="display: none;">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">📋 Daftar Tugas</h3></div>
+                    <div class="card-header"><h3 class="card-title">Daftar Tugas</h3></div>
                     <div id="form-tugas" class="admin-form-box" style="display: none;">
-                        <input type="text" id="t-nama" class="modern-input" placeholder="Nama Tugas">
+                        <input type="text" id="t-nama" class="modern-input" placeholder="Nama tugas">
                         <input type="date" id="t-deadline" class="modern-input">
                         <textarea id="t-ket" class="modern-input" placeholder="Instruksi..."></textarea>
                         <input type="file" id="t-file-pc" class="modern-input">
-                        <input type="text" id="t-link-manual" class="modern-input" placeholder="Atau Link URL">
+                        <input type="text" id="t-link-manual" class="modern-input" placeholder="Atau tempel tautan URL">
                         <button class="btn btn-primary" onclick="addTugasItem()">Simpan Tugas</button>
                     </div>
                     <div class="table-responsive">
@@ -152,15 +191,15 @@
                 </div>
             </div>
 
-            <!-- TAB LAB, SKILLS, TUTORIAL, MATERI -->
+            <!-- LAB, SKILLS LAB, TUTORIAL, MATERI -->
             <div id="tab-lab" class="tab-content" style="display: none;">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">🔬 Praktikum Laboratorium</h3></div>
+                    <div class="card-header"><h3 class="card-title">Praktikum Laboratorium</h3></div>
                     <div id="form-lab" class="admin-form-box" style="display: none;">
-                        <input type="text" id="lab-nama" class="modern-input" placeholder="Nama Kegiatan">
+                        <input type="text" id="lab-nama" class="modern-input" placeholder="Nama kegiatan">
                         <input type="text" id="lab-skenario" class="modern-input" placeholder="Modul">
                         <input type="file" id="lab-file-pc" class="modern-input">
-                        <input type="text" id="lab-link-manual" class="modern-input" placeholder="Link URL">
+                        <input type="text" id="lab-link-manual" class="modern-input" placeholder="Tautan URL">
                         <button class="btn btn-primary" onclick="handlePraktikumUpload('laboratorium', 'lab-nama', 'lab-skenario', 'lab-ket', 'lab-file-pc', 'lab-link-manual')">Simpan</button>
                     </div>
                     <div id="lab-list" class="grid-cards"></div>
@@ -169,12 +208,12 @@
 
             <div id="tab-skills" class="tab-content" style="display: none;">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">🩺 Skills Lab</h3></div>
+                    <div class="card-header"><h3 class="card-title">Skills Lab</h3></div>
                     <div id="form-skills" class="admin-form-box" style="display: none;">
                         <input type="text" id="skills-nama" class="modern-input" placeholder="Keterampilan">
                         <input type="text" id="skills-skenario" class="modern-input" placeholder="Modul">
                         <input type="file" id="skills-file-pc" class="modern-input">
-                        <input type="text" id="skills-link-manual" class="modern-input" placeholder="Link URL">
+                        <input type="text" id="skills-link-manual" class="modern-input" placeholder="Tautan URL">
                         <button class="btn btn-primary" onclick="handlePraktikumUpload('skills_lab', 'skills-nama', 'skills-skenario', 'skills-ket', 'skills-file-pc', 'skills-link-manual')">Simpan</button>
                     </div>
                     <div id="skills-list" class="grid-cards"></div>
@@ -183,12 +222,12 @@
 
             <div id="tab-tutorial" class="tab-content" style="display: none;">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">💬 Tutorial</h3></div>
+                    <div class="card-header"><h3 class="card-title">Tutorial</h3></div>
                     <div id="form-tutorial" class="admin-form-box" style="display: none;">
                         <input type="text" id="tut-nama" class="modern-input" placeholder="Topik">
                         <input type="text" id="tut-skenario" class="modern-input" placeholder="Skenario">
                         <input type="file" id="tut-file-pc" class="modern-input">
-                        <input type="text" id="tut-link-manual" class="modern-input" placeholder="Link URL">
+                        <input type="text" id="tut-link-manual" class="modern-input" placeholder="Tautan URL">
                         <button class="btn btn-primary" onclick="handlePraktikumUpload('tutorial', 'tut-nama', 'tut-skenario', 'tut-ket', 'tut-file-pc', 'tut-link-manual')">Simpan</button>
                     </div>
                     <div id="tutorial-list" class="grid-cards"></div>
@@ -197,12 +236,12 @@
 
             <div id="tab-materi" class="tab-content" style="display: none;">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">📚 Bank Materi Kuliah</h3></div>
+                    <div class="card-header"><h3 class="card-title">Bank Materi Kuliah</h3></div>
                     <div id="form-materi" class="admin-form-box" style="display: none;">
-                        <input type="text" id="m-kuliah" class="modern-input" placeholder="Mata Kuliah">
+                        <input type="text" id="m-kuliah" class="modern-input" placeholder="Mata kuliah">
                         <input type="text" id="m-materi" class="modern-input" placeholder="Topik">
                         <input type="file" id="m-file-pc" class="modern-input">
-                        <input type="text" id="m-link-manual" class="modern-input" placeholder="Link URL">
+                        <input type="text" id="m-link-manual" class="modern-input" placeholder="Tautan URL">
                         <button class="btn btn-primary" onclick="handleMateriUpload()">Simpan</button>
                     </div>
                     <div class="table-responsive">
@@ -214,37 +253,37 @@
                 </div>
             </div>
 
-            <!-- TAB LATIHAN SOAL -->
+            <!-- LATIHAN SOAL -->
             <div id="tab-soal" class="tab-content" style="display: none;">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">❓ Latihan Soal Isian</h3></div>
+                    <div class="card-header"><h3 class="card-title">Latihan Soal Isian</h3></div>
                     <div id="quiz-start-card" class="empty-state">
                         <div class="empty-icon">✍️</div>
                         <h3>Latihan Soal Isian</h3>
-                        <p>Uji pemahaman Anda dengan menjawab pertanyaan secara mandiri.</p>
-                        <button class="btn btn-primary btn-lg" onclick="startQuiz()">▶️ Mulai Latihan</button>
+                        <p>Uji pemahamanmu dengan menjawab pertanyaan secara mandiri.</p>
+                        <button class="btn btn-primary btn-lg" onclick="startQuiz()">Mulai Latihan</button>
                     </div>
                     <div id="quiz-active-area" style="display: none;">
                         <div id="soal-cards-container"></div>
                         <div class="flex-gap" style="margin-top: 20px;">
-                            <button id="submit-quiz-btn" class="btn btn-primary" onclick="submitQuiz()">📩 Submit Jawaban</button>
-                            <button id="reset-quiz-btn" class="btn btn-outline" onclick="resetQuiz()" style="display: none;">🔄 Ulangi</button>
+                            <button id="submit-quiz-btn" class="btn btn-primary" onclick="submitQuiz()">Kirim Jawaban</button>
+                            <button id="reset-quiz-btn" class="btn btn-outline" onclick="resetQuiz()" style="display: none;">Ulangi</button>
                         </div>
                         <div id="quiz-result-card" class="result-box" style="display: none;">
-                            <h3>🎉 Hasil Evaluasi</h3>
+                            <h3>Hasil Evaluasi</h3>
                             <p id="quiz-score-text"></p>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- TAB CBT -->
+            <!-- CBT -->
             <div id="tab-cbt" class="tab-content" style="display: none;">
                 <div class="cbt-wrapper">
                     <div class="cbt-header">
                         <div>
                             <h2>Simulasi CBT Blok 1.2</h2>
-                            <p>Sistem Integumen & Muskuloskeletal</p>
+                            <p>Sistem Integumen &amp; Muskuloskeletal</p>
                         </div>
                         <div class="cbt-timer" id="cbt-timer">00:00:00</div>
                     </div>
@@ -252,23 +291,22 @@
                     <div id="cbt-start-card" class="empty-state">
                         <div class="empty-icon">📝</div>
                         <h3>Pilih Mode Ujian</h3>
-                        <p>Pilih <strong>paket soal</strong> di bawah, lalu pilih mode. Soal pilihan ganda dari paket tersebut diacak otomatis (maksimal <strong>100 soal</strong> per sesi), jadi setiap sesi mendapat kombinasi urutan yang berbeda.</p>
-                        
-                        <div class="grid-2" style="max-width: 600px; margin: 20px auto;">
-                            <button class="card btn-mode" onclick="startCBT('practice')" style="cursor: pointer; text-align: left; border: 2px solid var(--border-color); background: var(--bg-base);">
-                                <h4 style="color: var(--primary); margin-bottom: 10px;">📖 Mode Latihan</h4>
-                                <ul style="font-size: 13px; color: var(--text-muted); padding-left: 15px; margin-bottom: 0;">
+                        <p>Pilih <strong>paket soal</strong>, lalu pilih mode. Soal pilihan ganda diacak otomatis (maksimal <strong>100 soal</strong> per sesi), jadi tiap sesi punya urutan yang berbeda.</p>
+
+                        <div class="grid-2" style="max-width: 620px; margin: 20px auto;">
+                            <button class="card btn-mode" onclick="startCBT('practice')" style="cursor: pointer; text-align: left; margin: 0;">
+                                <h4 style="color: var(--primary-text); margin-bottom: 10px;">📖 Mode Latihan</h4>
+                                <ul style="font-size: 13px; color: var(--text-muted); padding-left: 16px;">
                                     <li>Tanpa batas waktu</li>
-                                    <li>Feedback instan saat menjawab</li>
+                                    <li>Umpan balik instan saat menjawab</li>
                                     <li>Penjelasan langsung muncul</li>
                                 </ul>
                             </button>
-                            
-                            <button class="card btn-mode" onclick="startCBT('exam')" style="cursor: pointer; text-align: left; border: 2px solid var(--border-color); background: var(--bg-base);">
+                            <button class="card btn-mode" onclick="startCBT('exam')" style="cursor: pointer; text-align: left; margin: 0;">
                                 <h4 style="color: var(--danger); margin-bottom: 10px;">⏱️ Mode CBT</h4>
-                                <ul style="font-size: 13px; color: var(--text-muted); padding-left: 15px; margin-bottom: 0;">
-                                    <li>Waktu 100 Menit (Hitung Mundur)</li>
-                                    <li>Tidak ada feedback saat menjawab</li>
+                                <ul style="font-size: 13px; color: var(--text-muted); padding-left: 16px;">
+                                    <li>Waktu 100 menit (hitung mundur)</li>
+                                    <li>Tanpa umpan balik saat menjawab</li>
                                     <li>Laporan nilai di akhir ujian</li>
                                 </ul>
                             </button>
@@ -278,27 +316,27 @@
                     <div id="cbt-active-area" style="display: none;">
                         <div id="cbt-question-container" class="cbt-questions"></div>
                         <div class="cbt-footer">
-                            <button class="btn btn-primary btn-lg" onclick="submitCBT()">Selesai & Simpan Jawaban</button>
+                            <button class="btn btn-primary btn-lg" onclick="submitCBT()">Selesai &amp; Simpan Jawaban</button>
                         </div>
                     </div>
 
                     <div id="cbt-result-card" class="empty-state" style="display: none;">
                         <div class="empty-icon">📊</div>
                         <h3>Laporan Hasil CBT</h3>
-                        <div id="cbt-report-content" style="margin: 20px auto; max-width: 600px; text-align: left; background: var(--bg-base); padding: 20px; border-radius: var(--radius-md); border: 1px solid var(--border-color);"></div>
-                        <button class="btn btn-primary" onclick="resetCBT()">🔄 Ulangi Ujian</button>
+                        <div id="cbt-report-content" style="margin: 20px auto; max-width: 600px; text-align: left; padding: 20px; background: var(--raise); border: 1px solid var(--border-color); border-radius: var(--radius-lg);"></div>
+                        <button class="btn btn-primary" onclick="resetCBT()">Ulangi Ujian</button>
                     </div>
                 </div>
             </div>
         </main>
     </div>
 
-    <!-- MODALS -->
+    <!-- ===================== MODAL ===================== -->
     <div id="preview-modal" class="modal-overlay" style="display:none;">
         <div class="modal-content">
             <div class="modal-header">
-                <h3 id="preview-title">Preview</h3>
-                <button class="btn-icon" onclick="closePreviewModal()">✕</button>
+                <h3 id="preview-title">Pratinjau</h3>
+                <button class="btn-icon" onclick="closePreviewModal()" aria-label="Tutup">✕</button>
             </div>
             <iframe id="preview-frame" src=""></iframe>
         </div>
@@ -308,14 +346,14 @@
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3 id="jadwal-modal-title">Jadwal</h3>
-                <button class="btn-icon" onclick="closeModal('jadwal-modal')">✕</button>
+                <button class="btn-icon" onclick="closeModal('jadwal-modal')" aria-label="Tutup">✕</button>
             </div>
             <input type="hidden" id="edit-jadwal-index" value="-1">
-            <input type="text" id="j-tgl" class="modern-input" placeholder="Tanggal (Cth: Senin, 21-Sep-26)">
-            <div class="grid-2" style="margin-bottom: 10px;"><input type="text" id="j-jam1" class="modern-input" placeholder="Jam 1"><input type="text" id="j-keg1" class="modern-input" placeholder="Kegiatan 1"></div>
-            <div class="grid-2" style="margin-bottom: 10px;"><input type="text" id="j-jam2" class="modern-input" placeholder="Jam 2"><input type="text" id="j-keg2" class="modern-input" placeholder="Kegiatan 2"></div>
-            <div class="grid-2" style="margin-bottom: 10px;"><input type="text" id="j-jam3" class="modern-input" placeholder="Jam 3"><input type="text" id="j-keg3" class="modern-input" placeholder="Kegiatan 3"></div>
-            <div class="grid-2" style="margin-bottom: 15px;"><input type="text" id="j-jam4" class="modern-input" placeholder="Jam 4"><input type="text" id="j-keg4" class="modern-input" placeholder="Kegiatan 4"></div>
+            <input type="text" id="j-tgl" class="modern-input" placeholder="Tanggal (contoh: Senin, 21-Sep-26)">
+            <div class="grid-2"><input type="text" id="j-jam1" class="modern-input" placeholder="Jam 1"><input type="text" id="j-keg1" class="modern-input" placeholder="Kegiatan 1"></div>
+            <div class="grid-2"><input type="text" id="j-jam2" class="modern-input" placeholder="Jam 2"><input type="text" id="j-keg2" class="modern-input" placeholder="Kegiatan 2"></div>
+            <div class="grid-2"><input type="text" id="j-jam3" class="modern-input" placeholder="Jam 3"><input type="text" id="j-keg3" class="modern-input" placeholder="Kegiatan 3"></div>
+            <div class="grid-2"><input type="text" id="j-jam4" class="modern-input" placeholder="Jam 4"><input type="text" id="j-keg4" class="modern-input" placeholder="Kegiatan 4"></div>
             <button class="btn btn-primary btn-block" onclick="saveJadwalItem()">Simpan Jadwal</button>
         </div>
     </div>
@@ -324,14 +362,14 @@
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3>Pengaturan Web</h3>
-                <button class="btn-icon" onclick="closeModal('admin-settings-modal')">✕</button>
+                <button class="btn-icon" onclick="closeModal('admin-settings-modal')" aria-label="Tutup">✕</button>
             </div>
             <div class="form-group">
-                <label>Status Pemeliharaan</label>
+                <label>Status pemeliharaan</label>
                 <button id="modal-maintenance-btn" class="btn btn-warning btn-block" onclick="toggleMaintenanceMode()">Ubah Status</button>
             </div>
-            <div class="form-group"><label>Pengumuman Global</label><input type="text" id="cfg-global-msg" class="modern-input"></div>
-            <div class="form-group"><label>Kode Admin Baru</label><input type="password" id="cfg-admin-code" class="modern-input"></div>
+            <div class="form-group"><label for="cfg-global-msg">Pengumuman global</label><input type="text" id="cfg-global-msg" class="modern-input"></div>
+            <div class="form-group"><label for="cfg-admin-code">Kode admin baru</label><input type="password" id="cfg-admin-code" class="modern-input"></div>
             <button class="btn btn-primary btn-block" onclick="saveAdminSettings()">Simpan Pengaturan</button>
         </div>
     </div>
