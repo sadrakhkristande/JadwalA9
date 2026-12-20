@@ -14,6 +14,9 @@
     --primary-text: #0b5646;
     --primary-bd: #b6d8cd;
     --on-primary: #ffffff;
+    --hero-1: #0f6b57;
+    --hero-2: #062f27;
+    --hero-glow: rgba(231, 194, 122, .22);
     --accent: #b98a3e;
     --accent2: #b98a3e;
 
@@ -245,8 +248,8 @@ body.theme-dark .dl-soon { background: #3a2c10; color: #f0b255; }
 .brand-logo { display: block; flex: none; width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 6px 14px -8px var(--primary); }
 .brand-logo svg { display: block; width: 100%; height: 100%; }
 .brand-text { min-width: 0; }
-.brand-text h2 { font-family: var(--font-head); font-size: 20px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
-.brand-text small { display: block; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+.brand-text h2 { line-height: 1.2; font-family: var(--font-head); font-size: 20px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.brand-text small { display: block; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; font-size: 12px; color: var(--text-muted); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
 .clock-badge {
     padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 999px;
@@ -265,7 +268,8 @@ body.theme-dark .dl-soon { background: #3a2c10; color: #f0b255; }
 }
 .sn-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .sn-row::-webkit-scrollbar { display: none; }
-#sn-main { justify-content: center; }
+#sn-main, #sn-sub3 { justify-content: safe center; }
+.sn-row:empty { display: none; }
 .nav-pill {
     position: relative; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
     padding: 8px 16px; border: 0; border-radius: 999px; background: transparent;
@@ -302,8 +306,8 @@ body.theme-dark .dl-soon { background: #3a2c10; color: #f0b255; }
     position: relative; overflow: hidden; margin-bottom: 22px; padding: 28px clamp(20px, 4vw, 36px);
     color: #f6f1e6; border-radius: var(--radius-xl);
     background:
-        radial-gradient(520px 260px at 100% 0%, rgba(231, 194, 122, .22), transparent 65%),
-        linear-gradient(135deg, #0f6b57 0%, #08362d 100%);
+        radial-gradient(520px 260px at 100% 0%, var(--hero-glow), transparent 65%),
+        linear-gradient(135deg, var(--hero-1) 0%, var(--hero-2) 100%);
     box-shadow: var(--shadow-md);
 }
 .greeting::after, #greeting::after {
@@ -348,7 +352,7 @@ body.theme-dark .dl-soon { background: #3a2c10; color: #f0b255; }
 .cbt-wrapper { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-xl); overflow: hidden; box-shadow: var(--shadow-sm); }
 .cbt-header {
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; padding: 24px 28px;
-    color: #f6f1e6; background: linear-gradient(135deg, #0f6b57, #08362d);
+    color: #f6f1e6; background: linear-gradient(135deg, var(--hero-1), var(--hero-2));
 }
 .cbt-header h2 { font-family: var(--font-head); font-size: 24px; font-weight: 600; }
 .cbt-header p { margin-top: 4px; font-size: 14px; opacity: .85; }
@@ -413,6 +417,34 @@ body.theme-dark .report-recommendation h5, body.theme-dark .report-recommendatio
 .osce-st.warn, .osce-big.warn, .osce-banner.warn { background: #fdf0d5; color: #8a5a07; }
 body.theme-dark .osce-st.warn, body.theme-dark .osce-big.warn, body.theme-dark .osce-banner.warn { background: rgba(240, 178, 85, .14); color: #f0b255; }
 
+/* TEMA HARI RAYA — dipasang otomatis oleh script (data-a9t pada <body>), H-14 sampai hari H */
+body[data-a9t="natal"]   { --a9ik: "🎄"; --a9judul: "Menyambut Natal";          --primary: #b3202e; --primary-hover: #8f1824; --primary-light: #fbe9ea; --primary-text: #8f1824; --primary-bd: #ecb5ba; --bg-base: #faf6f1; --hero-1: #1c5a43; --hero-2: #0b2e22; --hero-glow: rgba(236, 120, 120, .28); }
+body[data-a9t="islam"]   { --a9ik: "🌙"; --a9judul: "Menyambut hari raya";        --primary: #0f7a5c; --primary-hover: #0b6049; --primary-light: #e0f4ec; --primary-text: #0b6049; --primary-bd: #a9d9c8; --bg-base: #f6f5ec; --hero-1: #0f7a5c; --hero-2: #06382c; --hero-glow: rgba(214, 170, 70, .32); }
+body[data-a9t="hindu"]   { --a9ik: "🪔"; --a9judul: "Menyambut Nyepi";           --primary: #5b3f8c; --primary-hover: #46306d; --primary-light: #eee7f8; --primary-text: #46306d; --primary-bd: #cbbbe6; --bg-base: #f6f4f1; --hero-1: #5b3f8c; --hero-2: #14112b; --hero-glow: rgba(240, 180, 90, .26); }
+body[data-a9t="buddha"]  { --a9ik: "🪷"; --a9judul: "Menyambut Waisak";          --primary: #b45f06; --primary-hover: #8f4a04; --primary-light: #fdefd9; --primary-text: #8f4a04; --primary-bd: #efca96; --bg-base: #fbf7ee; --hero-1: #c06a0a; --hero-2: #5a2c02; --hero-glow: rgba(255, 214, 130, .32); }
+body[data-a9t="imlek"]   { --a9ik: "🏮"; --a9judul: "Menyambut Imlek";           --primary: #c0161c; --primary-hover: #99111a; --primary-light: #ffe9e2; --primary-text: #99111a; --primary-bd: #f3b9ad; --bg-base: #fff7ee; --hero-1: #c0161c; --hero-2: #6a0a10; --hero-glow: rgba(240, 190, 80, .34); }
+body[data-a9t="paskah"]  { --a9ik: "🌷"; --a9judul: "Menyambut Paskah";          --primary: #7a4fb0; --primary-hover: #623c92; --primary-light: #f1e8fb; --primary-text: #623c92; --primary-bd: #d3bdee; --bg-base: #f9f7fc; --hero-1: #8a5fc0; --hero-2: #3d2163; --hero-glow: rgba(255, 220, 140, .26); }
+body[data-a9t="merdeka"] { --a9ik: "🇮🇩"; --a9judul: "Dirgahayu Indonesia";       --primary: #c8102e; --primary-hover: #a00c24; --primary-light: #ffe6e9; --primary-text: #a00c24; --primary-bd: #f2b4bd; --bg-base: #faf8f8; --hero-1: #d4142f; --hero-2: #7a0a1a; --hero-glow: rgba(255, 255, 255, .24); }
+body[data-a9t="ultah"]   { --a9ik: "🎂"; --a9judul: "Hari ulang tahun!";         --primary: #c2277a; --primary-hover: #9b1d61; --primary-light: #fde4f1; --primary-text: #9b1d61; --primary-bd: #f1b3d5; --bg-base: #fff5fa; --hero-1: #c2277a; --hero-2: #5b21b6; --hero-glow: rgba(255, 255, 255, .26); }
+body.theme-dark[data-a9t] { --primary-light: color-mix(in srgb, var(--primary) 26%, #101513); --primary-text: color-mix(in srgb, var(--primary) 40%, #ffffff); --primary-bd: color-mix(in srgb, var(--primary) 45%, #101513); --bg-base: color-mix(in srgb, var(--hero-2) 16%, #0b0f0e); }
+body.theme-dark[data-a9t] .btn-primary { background: color-mix(in srgb, var(--primary) 70%, #000); color: #fff; }
+body[data-a9t] .modern-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: linear-gradient(90deg, var(--hero-1), var(--hero-glow), var(--hero-2)); }
+body[data-a9t] .greeting::before, body[data-a9t] #greeting::before { content: var(--a9ik); position: absolute; right: 22px; top: 14px; font-size: 56px; line-height: 1; opacity: .9; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .25)); pointer-events: none; }
+body[data-a9t] .login-aside .aside-copy::before { content: var(--a9ik) "  " var(--a9judul); display: inline-block; margin-bottom: 18px; padding: 7px 16px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; background: rgba(255, 255, 255, .12); font-size: 14px; font-weight: 700; letter-spacing: .02em; }
+
+/* kotak menu Admin (Pengaturan admin) */
+#tab-admin-hub .mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+#tab-admin-hub button.mk-lk {
+    display: flex; align-items: center; gap: 14px; width: 100%; min-height: 84px; padding: 16px;
+    background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm); cursor: pointer; transition: border-color .18s, box-shadow .18s, transform .12s;
+}
+#tab-admin-hub button.mk-lk:hover { border-color: var(--primary-bd); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+#tab-admin-hub button.mk-lk:active { transform: scale(.98); }
+#tab-admin-hub .mk-av { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--primary-light); font-size: 22px; }
+#tab-admin-hub .mk-lk b { display: block; font-size: 15px; line-height: 1.3; }
+#tab-admin-hub .mk-lk small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+
 /* pencarian menu cepat (Ctrl+K) */
 #a9-cmd { z-index: 30000; align-items: flex-start; padding-top: 12vh; }
 #a9-cmd .a9c-card { width: 100%; max-width: 480px; padding: 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); animation: modalIn .22s var(--ease); }
@@ -432,9 +464,9 @@ body.theme-dark .osce-st.warn, body.theme-dark .osce-big.warn, body.theme-dark .
     position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
     padding: clamp(28px, 5vw, 64px); color: #f6f1e6;
     background:
-        radial-gradient(640px 360px at 0% 0%, rgba(231, 194, 122, .20), transparent 65%),
+        radial-gradient(640px 360px at 0% 0%, var(--hero-glow), transparent 65%),
         radial-gradient(520px 320px at 100% 100%, rgba(79, 199, 166, .22), transparent 65%),
-        linear-gradient(150deg, #0f6b57 0%, #062f27 100%);
+        linear-gradient(150deg, var(--hero-1) 0%, var(--hero-2) 100%);
 }
 .login-aside::before {
     content: ''; position: absolute; right: -120px; top: 18%; width: 420px; height: 420px; border-radius: 50%;
@@ -484,7 +516,10 @@ label[for="login-role"] { display: none !important; }
     .grid-2 { grid-template-columns: 1fr; }
 
     /* submenu di bawah header; menu utama menjadi bilah bawah */
-    .modern-nav.simple-nav { padding: 8px 12px; gap: 0; }
+    /* PENTING: backdrop-filter pada induk membuat position:fixed anak (bilah bawah) tidak lagi menempel ke layar */
+    .modern-nav.simple-nav { padding: 0 12px; gap: 0; background: var(--bg-base); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .modern-nav.simple-nav:not(:has(#sn-sub:not(:empty), #sn-sub3:not(:empty))) { display: none; }
+    #sn-sub, #sn-sub3 { margin: 8px 0; }
     #sn-sub { justify-content: flex-start; width: 100%; border-radius: 14px; }
     #sn-main {
         position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 950;
