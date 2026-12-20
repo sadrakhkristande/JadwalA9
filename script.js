@@ -23,6 +23,7 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '7.0.2', tgl: '2026-12-20', file: 'versi/script-7_0_2.js', catatan: 'Pembaharuan.' },
         { v: '7.0.1', tgl: '2026-12-20', file: 'versi/script-7_0_1.js', catatan: 'Pembaharuan.' },
         { v: '7.0.0', tgl: '2026-12-19', file: 'versi/script-7_0_0.js', catatan: 'Pembaharuan.' },
         { v: '6.0.7', tgl: '2026-12-18', file: 'versi/script-6_0_7.js', catatan: 'Tampilan modern, retro dan menu samping dibuang.' },
