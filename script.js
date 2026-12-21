@@ -23,6 +23,7 @@
 
     // ---------- DAFTAR VERSI: terbaru di paling atas ----------
     var SEMUA = [
+        { v: '7.0.3', tgl: '2026-12-21', file: 'versi/script-7_0_3.js', catatan: 'Pembaharuan.' },
         { v: '7.0.2', tgl: '2026-12-20', file: 'versi/script-7_0_2.js', catatan: 'Pembaharuan.' },
         { v: '7.0.1', tgl: '2026-12-20', file: 'versi/script-7_0_1.js', catatan: 'Pembaharuan.' },
         { v: '7.0.0', tgl: '2026-12-19', file: 'versi/script-7_0_0.js', catatan: 'Pembaharuan.' },
