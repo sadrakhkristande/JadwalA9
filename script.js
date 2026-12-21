@@ -27,9 +27,7 @@
         { v: '7.0.1', tgl: '2026-12-20', file: 'versi/script-7_0_1.js', catatan: 'Pembaharuan.' },
         { v: '7.0.0', tgl: '2026-12-19', file: 'versi/script-7_0_0.js', catatan: 'Pembaharuan.' },
         { v: '6.0.7', tgl: '2026-12-18', file: 'versi/script-6_0_7.js', catatan: 'Tampilan modern, retro dan menu samping dibuang.' },
-        { v: '6.0.3', tgl: '2026-12-18', file: 'versi/script-6_0_3.js', catatan: 'Tampilan modern, retro dan menu samping dibuang.' },
-        { v: '6.0.0', tgl: '2026-12-17', file: 'versi/script-6_0_0.js', catatan: 'Tampilan modern, retro dan menu samping dibuang.' },
-        { v: '5.3.1', tgl: '2026-12-17', file: 'versi/script-5_3_1.js', catatan: 'Perbaikan halaman login menimpa dashboard.' }
+        { v: '6.0.3', tgl: '2026-12-18', file: 'versi/script-6_0_3.js', catatan: 'Tampilan modern, retro dan menu samping dibuang.' }
     ];
     // Batas jumlah versi: yang paling bawah otomatis keluar dari daftar (tidak bisa dipilih lagi).
     // File-nya di folder versi/ tidak terhapus sendiri (hosting statis); lihat A9Versi.bisaDihapus lalu hapus manual.
