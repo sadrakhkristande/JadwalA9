@@ -601,7 +601,8 @@ label[for="login-role"] { display: none !important; }
     /* submenu di bawah header; menu utama menjadi bilah bawah */
     /* PENTING: backdrop-filter pada induk membuat position:fixed anak (bilah bawah) tidak lagi menempel ke layar */
     .modern-nav.simple-nav { padding: 0 12px; gap: 0; background: var(--bg-base); -webkit-backdrop-filter: none; backdrop-filter: none; }
-    .modern-nav.simple-nav:not(:has(#sn-sub:not(:empty), #sn-sub3:not(:empty))) { display: none; }
+    .modern-nav.simple-nav { border-bottom: 0; }
+    #sn-sub:empty, #sn-sub3:empty { display: none; }
     #sn-sub, #sn-sub3 { margin: 8px 0; }
     #sn-sub { justify-content: flex-start; width: 100%; border-radius: 14px; }
     #sn-main {
@@ -757,7 +758,7 @@ body[data-a9t] .login-card .btn-primary { background: linear-gradient(135deg, va
 
 /* ===== HP: RAPIKAN TUMPUKAN (v7.4) ===== */
 @media (max-width: 768px) {
-    html, body { overflow-x: hidden; }
+    html, body { overflow-x: clip; }
     .modern-nav.simple-nav { position: static; }
     body[data-a9t] .modern-nav.simple-nav { padding-top: 0; }
     .main-content { padding: 0 12px; }
@@ -828,3 +829,99 @@ body[data-a9t] .login-card .btn-primary { background: linear-gradient(135deg, va
     .rs-o .btn { flex: 1 1 120px; }
     .rs-ttd { padding: 8px 14px 12px; }
 }
+
+/* ===== HP v7.5: lebih ringkas, pas layar, menu tidak tertutup ===== */
+@media (max-width: 768px) {
+    :root { --hdr-h: 52px; --orn-h: 14px; }
+    body { font-size: 14px; padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+    .modern-header { min-height: 52px; padding: 7px 12px; }
+    .brand-logo { width: 32px; height: 32px; border-radius: 9px; }
+    .brand-text h2 { font-size: 16px; }
+    .main-content { margin: 12px auto 20px; }
+    pre, code { white-space: pre-wrap; overflow-wrap: anywhere; }
+    img, video, iframe { max-width: 100%; }
+    .grid-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+
+    /* bilah menu bawah lebih kecil */
+    #sn-main { left: 8px; right: 8px; padding: 4px; border-radius: 20px; }
+    #sn-main .nav-pill { min-height: 46px; padding: 4px 1px; border-radius: 14px; }
+    #sn-main .mx-i { font-size: 19px; }
+    #sn-main .mx-l { font-size: 10.5px; }
+    .sn-chip { padding: 6px 12px; font-size: 12.5px; }
+    #sn-sub { border-radius: 12px; }
+
+    /* kartu, tombol, form, tabel */
+    .card { padding: 14px; margin-bottom: 12px; border-radius: 14px; }
+    .card-header { margin-bottom: 12px; padding-bottom: 10px; }
+    .card-title { font-size: 17px; }
+    .btn { min-height: 38px; padding: 8px 14px; font-size: 13.5px; }
+    .btn-lg { min-height: 44px; padding: 10px 18px; font-size: 14.5px; }
+    .btn-sm { min-height: 32px; padding: 5px 11px; font-size: 12.5px; }
+    .btn-icon { width: 34px; height: 34px; font-size: 14px; }
+    .modern-input { min-height: 42px; padding: 8px 12px; margin-bottom: 8px; }   /* tinggi huruf 16px dipertahankan agar iOS tidak memperbesar layar */
+    .form-group { margin-bottom: 12px; }
+    .admin-form-box { padding: 12px; margin-bottom: 14px; }
+    .modern-table td { padding: 8px 10px; font-size: 13px; }
+    .empty-state { padding: 26px 12px; }
+    .empty-icon { font-size: 34px; }
+    .empty-state h3 { font-size: 19px; }
+    .empty-state p { font-size: 13.5px; margin-bottom: 16px; }
+    .modal-content.modal-sm { padding: 16px; }
+    .modal-header h3 { font-size: 17px; }
+
+    /* beranda */
+    .greeting, #greeting { padding: 14px 16px; }
+    .greeting h3, #greeting h3 { font-size: 19px; }
+    .greeting .quote, #greeting .quote { font-size: 13px; }
+    #a9-moment { padding: 14px; gap: 12px; }
+    #a9-moment .a9m-art { width: 48px; height: 48px; font-size: 26px; border-radius: 14px; }
+    #a9-moment h3 { font-size: 19px; margin: 5px 0 2px; }
+    #a9-moment p { font-size: 13px; }
+    #a9-moment.lite { padding: 10px 14px; }
+    .a9m-lt { font-size: 13px; }
+    .rs-top b { font-size: 16px; }
+    .rs-h b { font-size: 14px; }
+    .rs-b p { font-size: 13px; line-height: 1.55; }
+    .rs-ttd { font-size: 13px; }
+
+    /* CBT & latihan */
+    .cbt-header { padding: 14px; }
+    .cbt-header h2 { font-size: 18px; }
+    .cbt-timer { font-size: 14px; padding: 7px 14px; }
+    .cbt-questions { padding: 14px; }
+    .q-text { font-size: 15px; margin-bottom: 12px; }
+    .option-label { padding: 11px 14px; }
+    .option-text { font-size: 14px; }
+
+    /* pop-up dan tombol melayang: selalu di atas bilah menu, tidak menutupinya */
+    html body #a9-bio-card { bottom: calc(100px + env(safe-area-inset-bottom)); }
+    html body .a9-bio-toast { bottom: calc(112px + env(safe-area-inset-bottom)); }
+    html body .v2-toast { bottom: calc(108px + env(safe-area-inset-bottom)); }
+    html body #a9-nt { top: 58px; }
+}
+@media (max-width: 380px) {
+    body { font-size: 13.5px; }
+    .brand-text small { max-width: 28vw; }
+    #sn-main .mx-l { font-size: 10px; }
+    .card-title { font-size: 16px; }
+}
+
+/* ===== LOGIN DI HP: ringkas supaya muat satu layar ===== */
+@media (max-width: 860px) {
+    #login-page { min-height: 100vh; min-height: 100dvh; }
+    .login-aside { flex-direction: row; align-items: center; gap: 10px; padding: 12px 16px; }
+    .login-aside .aside-copy, .login-aside small { display: none; }
+    .login-aside .aside-mark { font-size: 15px; }
+    .login-aside .aside-mark svg { width: 32px; height: 32px; border-radius: 9px; }
+    .login-main { align-items: flex-start; padding: 18px 16px 28px; }
+    .login-card { max-width: 420px; margin: 0 auto; }
+    .login-icon { display: none; }
+    .login-header { margin-bottom: 14px; }
+    .login-header h2 { font-size: 24px; }
+    .login-header p { margin: 2px 0 0; font-size: 13px; }
+    #login-page .form-group { margin-bottom: 10px; }
+    #login-page .form-group label { margin-bottom: 4px; font-size: 12.5px; }
+    #login-page .modern-input { min-height: 44px; }
+    #login-page .btn-lg { min-height: 46px; font-size: 15px; }
+}
+@media (max-width: 860px) and (max-height: 560px) { .login-aside { display: none; } }
