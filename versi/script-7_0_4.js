@@ -8901,7 +8901,7 @@ let LATIHAN_BANK = [];
 //   Pengaturan (tombol di samping nama): profil, password, email pemulihan, notifikasi, versi web.
 //   Admin: panel "password mahasiswa" yang meminta kode khusus.
 // ==========================================================================
-const APP_VERSION = '7.4.0';
+const APP_VERSION = '7.5.0';
 const APP_BUILD = '2026-12-21';   // ubah dua baris ini setiap kali web diperbarui, lalu tambahkan juga barisnya di script.js (daftar VERSI)
 // URL Web App Apps Script "email-reset.gs" (lihat PANDUAN-LOGIN.md langkah 2). Kosong = lupa password nonaktif.
 const RESET_MAIL_URL = '';
